@@ -1,0 +1,2568 @@
+namespace Ruby2Vala.Sema {
+
+
+
+  public class TypeAnalyzer : Object {
+    internal int rescue_depth = 0;
+    internal SymbolTable symtab {get; set;}
+    internal ClassSymbol? current_class = null;
+    private RbType? collected_return_type = null;
+    private Gee.ArrayList<Ir.ArrayExpr> pending_empty_arrays = new Gee.ArrayList<Ir.ArrayExpr> ();
+    internal RbType? current_loop_break_type = null;
+    internal RbType? current_block_yield_type = null;
+    internal Ir.Program? current_program { get; set; }
+    private Gee.HashSet<Ir.ParamDecl> seen_rest_params = new Gee.HashSet<Ir.ParamDecl> ();
+    public TypeAnalyzer(SymbolTable st = new SymbolTable()) {
+      Object(symtab : st);
+    }
+
+    private Gee.ArrayList<ClassSymbol> get_sorted_classes () {
+      var sorted = new Gee.ArrayList<ClassSymbol> ();
+      var visited = new Gee.HashSet<string> ();
+
+      foreach (var csym in symtab.classes.values) {
+        visit_class_topo(csym, sorted, visited);
+      }
+      return sorted;
+    }
+
+    private bool vapi_pass_started = false;
+
+    public void ensure_package(string pkg) {
+      if (current_program == null) return;
+
+      foreach (var existing in current_program.packages) {
+        if (existing == pkg) return;
+      }
+      current_program.packages.add(pkg);
+      if (vapi_pass_started) {
+        var single = new Gee.ArrayList<string> ();
+        single.add(pkg);
+        VapiLoader.load_packages_into(single, symtab);
+      }
+    }
+
+
+    private void visit_class_topo (ClassSymbol csym, Gee.ArrayList<ClassSymbol> sorted, Gee.HashSet<string> visited) {
+      if (visited.contains(csym.decl.name))  return;
+      visited.add(csym.decl.name);
+
+      if (csym.decl.super_class != null && symtab.classes.has_key(csym.decl.super_class)) {
+        visit_class_topo(symtab.classes[csym.decl.super_class], sorted, visited);
+      }
+
+      foreach (var iface in csym.decl.interfaces) {
+        if (symtab.classes.has_key(iface)) {
+          visit_class_topo(symtab.classes[iface], sorted, visited);
+        }
+      }
+      sorted.add(csym);
+    }
+
+    private Ir.MethodDecl? find_in_hierarchy(ClassSymbol ? start, string name, bool search_signals = false, Gee.HashSet<string>? visited = null) {
+      if (start == null) return null;
+      var seen = visited ?? new Gee.HashSet<string> ();
+
+      if (seen.contains(start.decl.name))  return null;
+      seen.add(start.decl.name);
+
+      // Search included interfaces first (Ruby MRO order: last included wins)
+      for (int i = start.decl.interfaces.size - 1; i >= 0; i--) {
+        var isym = resolve_class_symbol(start.decl.interfaces.get(i));
+
+        if (isym != null) {
+          if (!search_signals && isym.methods.has_key(name))  return isym.methods[name];
+
+          if (search_signals && isym.signals.has_key(name))  return isym.signals[name];
+          var found = find_in_hierarchy(isym, name, search_signals, seen);
+
+          if (found != null) return found;
+        }
+      }
+
+      var sup = resolve_class_symbol(start.decl.super_class);
+      if (sup != null) {
+        if (!search_signals && sup.methods.has_key(name))  return sup.methods[name];
+
+        if (search_signals && sup.signals.has_key(name))  return sup.signals[name];
+        return find_in_hierarchy(sup, name, search_signals, seen);
+      }
+      return null;
+    }
+
+
+
+
+    public void analyze (Ir.Program prog) throws Error {
+      this.current_program = prog;
+      this.seen_rest_params.clear();
+      // Pass 1: Register all classes, modules, methods, and global signatures
+      run_pass_one(prog);
+
+      // Pass 2: Top-level call-site propagation first, then method bodies
+      analyze_stmt_list(prog.main_stmts, new Scope(null), false);
+
+      foreach (var m in prog.top_level_methods) {
+        analyze_method(m);
+      }
+
+      foreach (var cls in prog.classes) {
+        current_class = symtab.classes[cls.name];
+
+        foreach (var m in cls.methods) {
+          analyze_method(m);
+        }
+        current_class = null;
+      }
+
+      // Pass 2.5: Re-infer unannotated methods whose return type stayed UNKNOWN,
+      // plus re-propagate call-site casts (e.g., splat arguments widened to RbValue)
+      // and top-level calls whose callee return types resolved in Pass 2.
+      for (int iter = 0; iter < 5; iter++) {
+        bool changed = false;
+
+        foreach (var m in prog.top_level_methods) {
+          if (!m.is_constructor && !m.is_external && !m.return_explicit && m.return_type.kind == TypeKind.UNKNOWN) {
+            current_class = null;
+            analyze_method(m);
+
+            if (m.return_type.kind != TypeKind.UNKNOWN) changed = true;
+          }
+        }
+
+        foreach (var cls in prog.classes) {
+          var csym = symtab.classes[cls.name];
+
+          foreach (var m in cls.methods) {
+            if (!m.is_constructor && !m.is_external && !m.return_explicit && m.return_type.kind == TypeKind.UNKNOWN) {
+              current_class = csym;
+              analyze_method(m);
+              current_class = null;
+
+              if (m.return_type.kind != TypeKind.UNKNOWN) changed = true;
+            }
+          }
+        }
+
+        if (!changed) break;
+      }
+
+      // Re-run call-site propagation once so splat widening & resolved return types update call arguments
+      foreach (var m in prog.top_level_methods) {
+        if (!m.is_external) {
+          current_class = null;
+          analyze_method(m);
+        }
+      }
+
+      foreach (var cls in prog.classes) {
+        current_class = symtab.classes[cls.name];
+
+        foreach (var m in cls.methods) {
+          if (!m.is_external) analyze_method(m);
+        }
+
+        foreach (var f in cls.fields) {
+          if (f.rb_type.kind == TypeKind.UNKNOWN) {
+            f.rb_type = RbType.dyn();
+          }
+        }
+
+        
+        foreach (var prop in cls.properties) {
+          var backing = "_" + prop.name;
+          Ir.FieldDecl? matched_field = null;
+
+          foreach (var f in cls.fields) {
+            if (f.name == backing) {
+              matched_field = f;
+              break;
+            }
+          }
+
+          if (matched_field != null) {
+            prop.rb_type = matched_field.rb_type.copy();
+          }
+          else if (prop.rb_type.kind == TypeKind.UNKNOWN) {
+            prop.rb_type = RbType.dyn();
+          }
+        }
+        current_class = null;
+      }
+
+      // Finalize any still-empty arrays AFTER re-inference passes have settled
+      foreach (var arr in pending_empty_arrays) {
+        if (arr.inferred_type.type_args.size > 0 &&
+            arr.inferred_type.type_args.get(0).kind == TypeKind.UNKNOWN) {
+          arr.inferred_type.type_args.set(0, RbType.dyn());
+        }
+      }
+      pending_empty_arrays.clear();
+
+      analyze_stmt_list(prog.main_stmts, new Scope(null), false);
+      // Pass 1.5: Resolve inheritance modifiers (virtual, override, new, static mangling)
+      resolve_inheritance_modifiers();
+      // Pass 3: Default any remaining UNKNOWN types to RbValue (or void for void methods)
+      finalize_unknowns();
+    }
+
+
+    private void resolve_inheritance_modifiers () {
+      foreach (var csym in symtab.classes.values) {
+        foreach (var m in csym.decl.methods) {
+          if (csym.decl.is_external) continue;
+
+          if (m.is_external || m.is_delegate) continue;
+
+          // Explicit `# @override` always forces `override`
+          if (m.is_override) {
+            m.is_virtual = false;
+            m.is_new_slot = false;
+            continue;
+          }
+
+          // Constructors are never virtual/override/new in Vala
+          if (m.is_constructor) {
+            m.is_virtual = false;
+            m.is_override = false;
+            m.is_new_slot = false;
+            continue;
+          }
+
+          // Static methods cannot be virtual/override, but if an ancestor has an instance
+          // or static member with the same name (e.g., `File.read` hiding `IO#read`),
+          // Vala requires mangling to avoid hiding warnings.
+          if (m.is_static) {
+            m.is_virtual = false;
+            m.is_override = false;
+            m.is_new_slot = false;
+            bool collides_with_instance = csym.methods.has_key(m.name) ||
+                                          (find_ancestor_method(csym, m.name) != null);
+
+            if (collides_with_instance) {
+              m.emit_name = @"_rb_static_$(m.name)";
+            }
+            continue;
+          }
+
+                    // Check both ancestor methods and ancestor GObject signals
+          var anc_sig = find_ancestor_signal(csym, m.name);
+          var anc_meth = find_ancestor_method(csym, m.name);
+          var ancestor = (anc_meth != null && (anc_meth.is_virtual || anc_meth.is_abstract || anc_meth.is_override || !anc_meth.is_external))
+                         ? anc_meth
+                         : (anc_sig ?? anc_meth);
+
+          if (ancestor == null) {
+            m.is_virtual = !m.is_signal || (m.body != null && m.body.statements.size > 0);
+            m.is_override = false;
+            m.is_new_slot = has_external_ancestor_method(csym, m.name);
+          }
+
+          else if (signatures_match(ancestor, m)) {
+
+
+            bool from_iface = (ancestor.declaring_class != null &&
+                               symtab.classes.has_key(ancestor.declaring_class) &&
+                               symtab.classes[ancestor.declaring_class].decl.is_interface);
+            bool can_override = !ancestor.is_external || ancestor.is_virtual || ancestor.is_abstract || ancestor.is_override;
+
+            if (from_iface) {
+              m.is_virtual = false;
+              m.is_override = false;
+              m.is_new_slot = false;
+            }
+            else if (can_override) {
+              ancestor.is_virtual = true;
+              m.is_virtual = false;
+              m.is_override = true;
+              m.is_new_slot = false;
+            }
+            else {
+              // Ancestor method is external and non-virtual (e.g. GLib.Object.get): hide with `new`
+              m.is_virtual = true;
+              m.is_override = false;
+              m.is_new_slot = true;
+            }
+          }
+          else {
+            m.is_virtual = true;
+            m.is_override = false;
+            m.is_new_slot = true;
+          }
+
+          if (m.is_signal) {
+            m.is_virtual = (m.body != null && m.body.statements.size > 0);
+          }
+        }
+      }
+    }
+
+    private bool has_external_ancestor_method (ClassSymbol? csym, string mname) {
+      if (csym == null) return false;
+      var cur_name = csym.decl.super_class;
+      var visited = new Gee.HashSet<string> ();
+      var sane = sanitize_rb_ident(mname);
+
+      while (cur_name != null && !visited.contains(cur_name)) {
+        visited.add(cur_name);
+        if (!symtab.classes.has_key(cur_name)) break;
+        var sup = symtab.classes[cur_name];
+        if (sup.methods.has_key(mname) || sup.methods.has_key(sane)) {
+          return true;
+        }
+        cur_name = sup.decl.super_class;
+      }
+      return false;
+    }
+
+
+    private bool signatures_match (Ir.MethodDecl base_m, Ir.MethodDecl sub_m) {
+      if (base_m.params.size != sub_m.params.size) return false;
+
+      if (!types_equal(base_m.return_type, sub_m.return_type))  return false;
+
+      for (int i = 0; i < base_m.params.size; i++) {
+        if (!types_equal(base_m.params.get(i).rb_type, sub_m.params.get(i).rb_type)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    private bool types_equal (RbType a, RbType b) {
+      if (a.kind != b.kind) return false;
+
+      if (a.is_nullable != b.is_nullable) return false;
+
+      if (a.class_name != b.class_name) return false;
+
+      if (a.type_args.size != b.type_args.size) return false;
+
+      for (int i = 0; i < a.type_args.size; i++) {
+        if (!types_equal(a.type_args.get(i), b.type_args.get(i))) {
+          return false;
+        }
+      }
+      return true;
+    }
+    
+    private Ir.StructInitExpr? try_lower_struct_literal (Ir.Expr val_expr, RbType? expected_t) {
+      if (expected_t == null || expected_t.kind != TypeKind.CLASS || expected_t.class_name == null) {
+        return null;
+      }
+      var csym = resolve_class_symbol(expected_t.class_name);
+      if (csym == null || !csym.is_struct) return null;
+
+      // 1. Hash literal `{field: val, ...}` -> `StructName () { field = val, ... }`
+      if (val_expr is Ir.HashExpr) {
+        var h = (Ir.HashExpr) val_expr;
+        var sinit = new Ir.StructInitExpr(csym.decl.name);
+        foreach (var entry in h.entries) {
+          string? fname = null;
+          if (entry.key is Ir.LiteralExpr) {
+            fname = ((Ir.LiteralExpr) entry.key).raw_value.replace("\"", "");
+          } else if (entry.key is Ir.VarRefExpr) {
+            fname = ((Ir.VarRefExpr) entry.key).name;
+          }
+          if (fname != null && fname.length > 0) {
+            entry.value.cast_to = null;
+            if (csym.fields.has_key(fname) && needs_cast(entry.value.inferred_type, csym.fields[fname].rb_type)) {
+              entry.value.cast_to = csym.fields[fname].rb_type;
+            }
+            sinit.field_values[fname] = entry.value;
+          }
+        }
+        return sinit;
+      }
+
+      // 2. Array literal `[val0, val1, ...]` -> `StructName () { fields[0] = val0, fields[1] = val1, ... }`
+      if (val_expr is Ir.ArrayExpr) {
+        var arr = (Ir.ArrayExpr) val_expr;
+        var sinit = new Ir.StructInitExpr(csym.decl.name);
+        int limit = int.min(arr.elements.size, csym.decl.fields.size);
+        for (int i = 0; i < limit; i++) {
+          var fd = csym.decl.fields.get(i);
+          var el = arr.elements.get(i);
+          el.cast_to = null;
+          if (needs_cast(el.inferred_type, fd.rb_type)) {
+            el.cast_to = fd.rb_type;
+          }
+          sinit.field_values[fd.name] = el;
+        }
+        return sinit;
+      }
+
+      return null;
+    }
+    
+
+    // =========================================================================
+    // PASS 1: Register classes, merge reopened classes, index method signatures
+    // =========================================================================
+    private void run_pass_one (Ir.Program program) {
+
+      // 1. Introspect external `.vapi` packages first so external classes & properties are available
+      VapiLoader.load_packages_into(program.packages, symtab);
+vapi_pass_started = true;
+      // 2. Register all top-level Ruby methods and `# @method` external declarations
+      foreach (var gm in program.top_level_methods) {
+        symtab.global_methods[gm.name] = gm;
+
+        if (gm.is_delegate && gm.delegate_type_name != null) {
+          symtab.delegates[gm.delegate_type_name] = gm;
+
+          if (gm.namespace_name != null && gm.namespace_name.length > 0) {
+            symtab.delegates[@"$(gm.namespace_name).$(gm.delegate_type_name)"] = gm;
+          }
+        }
+      }
+      
+      
+
+      foreach (var cls in program.classes) {
+                var method_counts = new Gee.HashMap<string, int> ();
+        foreach (var m in cls.methods) {
+          if (m.is_property_accessor || m.is_constructor) continue;
+          var base_sym = sanitize_rb_ident(m.name);
+          var key = @"$(m.is_static ? "S:" : "I:")$base_sym";
+          if (method_counts.has_key(key)) {
+            int idx = method_counts[key];
+            method_counts[key] = idx + 1;
+            m.emit_name = @"$(base_sym)_$idx";
+          } else {
+            method_counts[key] = 1;
+          }
+        }
+
+        foreach (var m in cls.methods) {
+          m.declaring_class = cls.name;
+
+          if (m.is_delegate && m.delegate_type_name != null) {
+            symtab.delegates[m.delegate_type_name] = m;
+            symtab.delegates[@"$(cls.name).$(m.delegate_type_name)"] = m;
+          }
+          
+          
+
+        }
+      }
+
+
+      // 3. Register and merge Ruby-defined classes (supporting open-class reopening)
+      var merged_classes = new Gee.ArrayList<Ir.ClassDecl> ();
+
+      foreach (var cls in program.classes) {
+        if (symtab.classes.has_key(cls.name) && !symtab.classes[cls.name].decl.is_external) {
+          var existing = symtab.classes[cls.name];
+          // ...
+
+
+          if (cls.super_class != null) existing.decl.super_class = cls.super_class;
+
+          if (cls.is_gobject) existing.decl.is_gobject = true;
+
+          foreach (var p in cls.properties) {
+            existing.properties[p.name] = p;
+            existing.decl.properties.add(p);
+          }
+
+          foreach (var f in cls.fields) {
+            existing.fields[f.name] = f;
+            existing.decl.fields.add(f);
+          }
+
+          foreach (var m in cls.methods) {
+            m.declaring_class = cls.name;
+
+
+            if (m.is_static) {
+              existing.static_methods[m.name] = m;
+            }
+            else {
+              existing.methods[m.name] = m;
+            }
+            existing.decl.methods.add(m);
+
+            if (m.is_signal) {
+              existing.signals[m.name] = m;
+            }
+
+            if (m.is_delegate && m.delegate_type_name != null) {
+              symtab.delegates[m.delegate_type_name] = m;
+              symtab.delegates[@"$(cls.name).$(m.delegate_type_name)"] = m;
+            }
+          }
+          existing.decl.inline_vala_blocks.add_all(cls.inline_vala_blocks);
+        }
+        else {
+          var csym = new ClassSymbol(cls);
+          foreach (var p in cls.properties) csym.properties[p.name] = p;
+          foreach (var f in cls.fields) csym.fields[f.name] = f;
+
+
+          foreach (var m in cls.methods) {
+            if (m.is_static) {
+              csym.static_methods[m.name] = m;
+            }
+            else {
+              csym.methods[m.name] = m;
+            }
+
+            if (m.is_signal) {
+              csym.signals[m.name] = m;
+            }
+
+            if (m.is_delegate && m.delegate_type_name != null) {
+              symtab.delegates[m.delegate_type_name] = m;
+              symtab.delegates[@"$(cls.name).$(m.delegate_type_name)"] = m;
+            }
+           
+           
+            
+                  var base_prop_name = m.name.has_suffix("=") ? m.name.substring(0, m.name.length - 1) : m.name;
+      if (m.is_property_accessor) {
+        Ir.PropertyDecl prop;
+        if (csym.properties.has_key(base_prop_name)) {
+          prop = csym.properties[base_prop_name];
+        }
+        else {
+          prop = new Ir.PropertyDecl();
+          prop.name = base_prop_name;
+          prop.rb_type = RbType.unknown();
+          csym.properties[base_prop_name] = prop;
+          cls.properties.add(prop);
+        }
+
+        if (m.is_setter) {
+          prop.has_setter = true;
+          if (m.params.size > 0 && m.params[0].rb_type.kind != TypeKind.UNKNOWN) {
+            prop.rb_type = RbType.unify(prop.rb_type, m.params[0].rb_type);
+          }
+        }
+        else {
+          prop.has_getter = true;
+          if (m.return_type.kind != TypeKind.UNKNOWN) {
+            prop.rb_type = RbType.unify(prop.rb_type, m.return_type);
+          }
+        }
+      }
+
+          }
+
+          symtab.classes[cls.name] = csym;
+          // In run_pass_one when registering a new ClassSymbol:
+
+          if (cls.namespace_name != null && cls.namespace_name.length > 0) {
+            var full_qname = @"$(cls.namespace_name).$(cls.name)";
+            symtab.classes[full_qname] = csym;
+          }
+
+          merged_classes.add(cls);
+        }
+      }
+      program.classes = merged_classes;
+      
+      // 4. Propagate interface properties into implementing classes
+      foreach (var cls in program.classes) {
+        if (cls.is_interface) continue;
+        var csym = symtab.classes[cls.name];
+        var iface_q = new Gee.ArrayList<string> ();
+        iface_q.add_all(cls.interfaces);
+        int qi = 0;
+
+        while (qi < iface_q.size) {
+          var iname = iface_q.get(qi++);
+          var isym = resolve_class_symbol(iname);
+          if (isym == null) continue;
+
+          foreach (var prereq in isym.decl.interfaces) {
+            if (!iface_q.contains(prereq)) iface_q.add(prereq);
+          }
+          if (!isym.is_interface) continue;
+
+          foreach (var iprop in isym.properties.values) {
+            bool already_in_class_or_super = csym.properties.has_key(iprop.name);
+            var sup_name = cls.super_class;
+            while (!already_in_class_or_super && sup_name != null) {
+              var sup_sym = resolve_class_symbol(sup_name);
+              if (sup_sym == null) break;
+              if (sup_sym.properties.has_key(iprop.name)) {
+                already_in_class_or_super = true;
+              }
+              sup_name = sup_sym.decl.super_class;
+            }
+
+            if (!already_in_class_or_super) {
+              var impl_prop = new Ir.PropertyDecl();
+              impl_prop.name = iprop.name;
+              impl_prop.rb_type = iprop.rb_type.copy();
+              impl_prop.has_getter = iprop.has_getter;
+              impl_prop.has_setter = iprop.has_setter;
+              cls.properties.add(impl_prop);
+              csym.properties[impl_prop.name] = impl_prop;
+            }
+          
+
+          }
+        }
+      }
+
+      
+   // 5. Overlay companion `.rbs` header files for uncompiled `.rb` source files
+   foreach (var rb_path in program.loaded_files) {
+     if (rb_path.has_suffix(".rb")) {
+       var rbs_path = rb_path.substring(0, rb_path.length - 3) + ".rbs";
+       RbsLoader.load_rbs_file(rbs_path, symtab);
+
+       // Also check Ruby's standard `sig/<stem>.rbs` directory convention
+       var dir = GLib.Path.get_dirname(rb_path);
+       var base_name = GLib.Path.get_basename(rb_path);
+       var sig_rbs = GLib.Path.build_filename(dir, "sig", base_name.substring(0, base_name.length - 3) + ".rbs");
+       RbsLoader.load_rbs_file(sig_rbs, symtab);
+     }
+   }
+
+
+    }
+
+    // =========================================================================
+    // PASS 2: Infer variables, call-site params, @ivars, and implicit returns
+    // =========================================================================
+    private void run_pass_two (Ir.Program program) throws Error {
+      var sorted_classes = get_sorted_classes();
+
+      // 1. Initial method pass (infer bodies & return types)
+      analyze_all_methods(sorted_classes, program.top_level_methods);
+
+      // 2. Analyze top-level script statements (unifies call-site arg types into unannotated params)
+      analyze_stmt_list(program.main_stmts, new Scope(), false);
+
+      // 3. Re-analyze methods with settled call-site parameter types
+      analyze_all_methods(sorted_classes, program.top_level_methods);
+
+      // 4. Re-sync top-level call sites so earlier calls get boxed if later calls widened a param
+      analyze_stmt_list(program.main_stmts, new Scope(), false);
+    }
+
+    private void analyze_all_methods (Gee.List<ClassSymbol> sorted_classes, Gee.List<Ir.MethodDecl> top_methods) throws Error {
+
+
+      foreach (var gm in top_methods) {
+        analyze_method(gm);
+      }
+
+      foreach (var csym in sorted_classes) {
+        if (csym.decl.is_external) continue;
+        current_class = csym;
+
+        foreach (var m in csym.decl.methods) {
+          if (m.is_constructor) analyze_method(m);
+        }
+
+        foreach (var m in csym.decl.methods) {
+          if (!m.is_constructor) analyze_method(m);
+        }
+        current_class = null;
+      }
+    }
+
+    internal Ir.MethodDecl? current_method = null;
+
+    private Ir.MethodDecl? find_ancestor_signal(ClassSymbol ? csym, string signal_name) {
+      if (csym == null) return null;
+      return find_in_hierarchy(csym, signal_name, true);
+    }
+
+
+    private Ir.MethodDecl? find_ancestor_method (ClassSymbol? csym, string mname) {
+      if (csym == null) return null;
+      var cur_name = csym.decl.super_class;
+      var visited = new Gee.HashSet<string> ();
+
+      while (cur_name != null && !visited.contains(cur_name)) {
+        visited.add(cur_name);
+        if (!symtab.classes.has_key(cur_name)) break;
+        var sup = symtab.classes[cur_name];
+
+        if (sup.methods.has_key(mname)) {
+          var cand = sup.methods[mname];
+          if (sup.decl.is_external && !cand.is_virtual && !cand.is_abstract && !cand.is_override) {
+            return null;
+          }
+          return cand;
+        }
+        cur_name = sup.decl.super_class;
+      }
+
+      // Also check implemented interfaces
+      foreach (var iface in csym.decl.interfaces) {
+        if (symtab.classes.has_key(iface)) {
+          var isym = symtab.classes[iface];
+          if (isym.methods.has_key(mname)) {
+            var cand = isym.methods[mname];
+            if (isym.decl.is_external && !cand.is_virtual && !cand.is_abstract && !cand.is_override) {
+              return null;
+            }
+            return cand;
+          }
+        }
+      }
+      return null;
+    }
+
+
+
+    private void analyze_method (Ir.MethodDecl m) throws Error {
+      if (m.is_external || m.is_delegate || m.body == null || (m.is_signal && m.body.statements.size == 0)) return;
+
+      var prev_method = current_method;
+      current_method = m;
+      var prev_collected_ret = collected_return_type;
+      collected_return_type = RbType.unknown();
+
+      var scope = new Scope();
+
+      foreach (var param in m.params) {
+        if (param.default_value != null) {
+          var def_type = infer_expr(param.default_value, scope);
+          param.rb_type = RbType.unify(param.rb_type, def_type);
+        }
+        scope.define_or_unify(param.name, param.rb_type);
+      }
+
+      // 1. Inherit parameter types & return type from ancestor if overriding
+      var ancestor = find_ancestor_method(current_class, m.name) ?? find_ancestor_signal(current_class, m.name);
+
+      if (ancestor != null) {
+        int pcount = int.min(m.params.size, ancestor.params.size);
+
+        for (int i = 0; i < pcount; i++) {
+          if (!m.params.get(i).is_explicit) {
+            m.params.get(i).rb_type = ancestor.params.get(i).rb_type;
+          }
+        }
+
+        if (!m.return_explicit && ancestor.return_type.kind != TypeKind.UNKNOWN) {
+          m.return_type = ancestor.return_type;
+        }
+      }
+
+      
+      if (m.is_property_accessor && current_class != null) {
+        var base_prop_name = m.name.has_suffix("=") ? m.name.substring(0, m.name.length - 1) : m.name;
+        var prop = resolve_property(current_class.decl.name, base_prop_name);
+
+        if (m.is_setter) {
+          m.return_type = new RbType(TypeKind.VOID);
+          if (prop != null && m.params.size > 0) {
+            if (m.params[0].rb_type.kind != TypeKind.UNKNOWN) {
+              prop.rb_type = RbType.unify(prop.rb_type, m.params[0].rb_type);
+            }
+            else if (prop.rb_type.kind != TypeKind.UNKNOWN) {
+              m.params[0].rb_type = prop.rb_type.copy();
+            }
+          }
+        }
+        else if (prop != null && m.return_type.kind != TypeKind.UNKNOWN) {
+          prop.rb_type = RbType.unify(prop.rb_type, m.return_type);
+        }
+      }
+
+
+      // 2. Analyze method body
+      bool is_setter_method = m.name.has_suffix("=") || m.name == "set";
+      bool expect_tail_return = !m.is_constructor && !is_setter_method && (m.return_type.kind != TypeKind.VOID);
+      analyze_block(m.body, scope, expect_tail_return);
+
+      if (!m.is_constructor && !m.return_explicit && m.return_type.kind != TypeKind.VOID) {
+        if (is_setter_method && collected_return_type.kind == TypeKind.UNKNOWN) {
+          m.return_type = new RbType(TypeKind.VOID);
+        }
+        else {
+          // Start with explicit `return` types; only unify `body.evaluated_type` when it's an actual value (not VOID from ReturnStmt)
+          var combined = collected_return_type;
+
+          if (m.body.evaluated_type.kind != TypeKind.VOID && m.body.evaluated_type.kind != TypeKind.UNKNOWN) {
+            combined = RbType.unify(combined, m.body.evaluated_type);
+          }
+          m.return_type = RbType.unify(m.return_type, combined);
+
+          if (m.return_type.kind == TypeKind.NIL) {
+            m.return_type = new RbType(TypeKind.VOID);
+          }
+        }
+      }
+
+
+      scope.finalize_nil_locals();
+      sync_returns_recursive(m.body, m);
+      collected_return_type = prev_collected_ret;
+      current_method = prev_method;
+    }
+
+    private void sync_returns_recursive (Ir.Block block, Ir.MethodDecl m, bool is_tail_block = true) throws Error {
+      for (int i = 0; i < block.statements.size; i++) {
+        var stmt = block.statements.get(i);
+        bool is_last = is_tail_block && (i == block.statements.size - 1);
+
+        if (stmt is Ir.ReturnStmt) {
+          var ret = (Ir.ReturnStmt) stmt;
+
+          if (ret.value != null) {
+            if (m.return_type.kind == TypeKind.VOID &&
+                ret.value.inferred_type.kind != TypeKind.VOID &&
+                ret.value.inferred_type.kind != TypeKind.NIL) {
+              var loc = (ret.line > 0) ? @"$(current_program.file_path):$(ret.line)" : current_program.file_path;
+              throw new GLib.IOError.INVALID_DATA(
+                @"$loc: error: cannot return a value from void method `$(m.name)`"
+              );
+            }
+            ret.value.cast_to = null;
+            if (needs_cast(ret.value.inferred_type, m.return_type)) {
+              ret.value.cast_to = m.return_type;
+            }
+          }
+
+          else if (is_last && stmt is Ir.ExprStmt) {
+          var estmt = (Ir.ExprStmt) stmt;
+          bool should_return = !m.is_constructor && (m.return_type.kind != TypeKind.VOID);
+
+          if (should_return && estmt.expr.inferred_type.kind != TypeKind.VOID) {
+            estmt.is_implicit_return = true;
+            estmt.expr.cast_to = null;
+
+            if (needs_cast(estmt.expr.inferred_type, m.return_type)) {
+              estmt.expr.cast_to = m.return_type;
+            }
+          }
+          else {
+            estmt.is_implicit_return = false;
+          }
+        }
+        }
+        else if (stmt is Ir.IfStmt) {
+          var ifs = (Ir.IfStmt) stmt;
+          sync_returns_recursive(ifs.then_block, m, is_last);
+
+          if (ifs.else_block != null) {
+            sync_returns_recursive(ifs.else_block, m, is_last);
+          }
+        }
+        else if (stmt is Ir.CaseStmt) {
+          var cs = (Ir.CaseStmt) stmt;
+
+          foreach (var br in cs.branches) {
+            sync_returns_recursive(br.body, m, is_last);
+          }
+
+          if (cs.else_block != null) {
+            sync_returns_recursive(cs.else_block, m, is_last);
+          }
+
+        }
+        else if (is_last && stmt is Ir.ExprStmt) {
+          var estmt = (Ir.ExprStmt) stmt;
+          bool should_return = !m.is_constructor && (m.return_type.kind != TypeKind.VOID);
+
+          if (should_return && estmt.expr.inferred_type.kind != TypeKind.VOID) {
+            estmt.is_implicit_return = true;
+
+            if (needs_cast(estmt.expr.inferred_type, m.return_type)) {
+              estmt.expr.cast_to = m.return_type;
+            }
+          }
+          else {
+            estmt.is_implicit_return = false;
+          }
+        }
+      }
+    }
+
+    private void sync_tail_return (Ir.Block block, Ir.MethodDecl m) {
+      if (block.statements.size == 0) return;
+
+      bool should_return = !m.is_constructor && (m.return_type.kind != TypeKind.VOID);
+      var tail = block.statements.get(block.statements.size - 1);
+
+      if (tail is Ir.ExprStmt) {
+        var estmt = (Ir.ExprStmt) tail;
+
+        // Never emit `return` on a void-returning expression (e.g., `puts`, `.each`)
+        if (should_return && estmt.expr.inferred_type.kind != TypeKind.VOID) {
+          estmt.is_implicit_return = true;
+
+          if (m.return_explicit && needs_cast(estmt.expr.inferred_type, m.return_type)) {
+            estmt.expr.cast_to = m.return_type;
+          }
+        }
+        else {
+          estmt.is_implicit_return = false;
+        }
+      }
+      else if (tail is Ir.IfStmt) {
+        // Propagate tail return synchronization into both branches of a trailing if/else
+        var ifs = (Ir.IfStmt) tail;
+        sync_tail_return(ifs.then_block, m);
+
+        if (ifs.else_block != null) {
+          sync_tail_return(ifs.else_block, m);
+        }
+      }
+    }
+
+    public void analyze_block (Ir.Block block, Scope scope, bool is_return_position) {
+      var prev_yield = current_block_yield_type;
+
+      if (is_return_position) current_block_yield_type = RbType.unknown();
+      analyze_stmt_list(block.statements, scope, is_return_position);
+
+      if (block.statements.size > 0) {
+        var last = block.statements.get(block.statements.size - 1);
+
+        if (last is Ir.ExprStmt) {
+          block.evaluated_type = ((Ir.ExprStmt) last).expr.inferred_type;
+        }
+        else if (last is Ir.IfStmt) {
+          var ifs = (Ir.IfStmt) last;
+          var else_t = ifs.else_block != null ? ifs.else_block.evaluated_type : new RbType(TypeKind.NIL);
+          block.evaluated_type = RbType.unify(ifs.then_block.evaluated_type, else_t);
+        }
+        else if (last is Ir.CaseStmt) {
+          var cs = (Ir.CaseStmt) last;
+          var acc = RbType.unknown();
+
+          foreach (var br in cs.branches) {
+            acc = RbType.unify(acc, br.body.evaluated_type);
+          }
+
+          if (cs.else_block != null) {
+            acc = RbType.unify(acc, cs.else_block.evaluated_type);
+          }
+          else {
+            acc = RbType.unify(acc, new RbType(TypeKind.NIL));
+          }
+          block.evaluated_type = acc;
+        }
+        else {
+          block.evaluated_type = new RbType(TypeKind.VOID);
+        }
+      }
+      else {
+        block.evaluated_type = new RbType(TypeKind.VOID);
+      }
+
+
+// ... existing tail evaluated_type calculation ...
+      if (is_return_position && current_block_yield_type != null && current_block_yield_type.kind != TypeKind.UNKNOWN) {
+        block.evaluated_type = RbType.unify(block.evaluated_type, current_block_yield_type);
+      }
+      current_block_yield_type = prev_yield;
+
+    }
+
+    internal void analyze_lambda_body (Ir.LambdaExpr lam, Scope outer_scope) {
+      var lam_scope = new Scope(outer_scope);
+
+      foreach (var p in lam.params) {
+        lam_scope.define_or_unify(p.name, p.rb_type);
+      }
+      analyze_block(lam.body, lam_scope, true);
+      lam.return_type = lam.body.evaluated_type;
+      sync_lambda_tail_return(lam);
+    }
+
+    private void sync_lambda_tail_return (Ir.LambdaExpr lam) {
+      RbType? expected_ret = null;
+
+      if (lam.expected_param_type != null && lam.expected_param_type.class_name != null &&
+          symtab.delegates.has_key(lam.expected_param_type.class_name)) {
+        expected_ret = symtab.delegates[lam.expected_param_type.class_name].return_type;
+      }
+
+      if (lam.inferred_type.kind == TypeKind.VOID) expected_ret = new RbType(TypeKind.VOID);
+
+      sync_lambda_block_returns(lam.body, lam.return_type, expected_ret, true);
+    }
+
+    private void sync_lambda_block_returns (Ir.Block block, RbType inferred_ret, RbType? expected_ret, bool is_tail_block) {
+      var stmts = block.statements;
+
+      if (stmts.size == 0) return;
+
+      var target_ret = (expected_ret != null && expected_ret.kind != TypeKind.UNKNOWN)
+                       ? expected_ret
+                       : inferred_ret;
+
+      for (int i = 0; i < stmts.size; i++) {
+        var stmt = stmts.get(i);
+        bool is_last = is_tail_block && (i == stmts.size - 1);
+
+        if (stmt is Ir.ReturnStmt) {
+          var ret = (Ir.ReturnStmt) stmt;
+
+          if (ret.value != null) {
+            if (target_ret.kind != TypeKind.VOID && target_ret.kind != TypeKind.UNKNOWN &&
+                needs_cast(ret.value.inferred_type, target_ret)) {
+              ret.value.cast_to = target_ret;
+            }
+          }
+          else if (target_ret.kind != TypeKind.VOID && target_ret.kind != TypeKind.UNKNOWN) {
+            var nil_lit = new Ir.LiteralExpr(new RbType(TypeKind.NIL), "null");
+
+            if (target_ret.kind == TypeKind.DYNAMIC) {
+              nil_lit.cast_to = RbType.dyn();
+            }
+            ret.value = nil_lit;
+          }
+        }
+        else if (stmt is Ir.IfStmt) {
+          var ifs = (Ir.IfStmt) stmt;
+          sync_lambda_block_returns(ifs.then_block, inferred_ret, expected_ret, is_last);
+
+          if (ifs.else_block != null) {
+            sync_lambda_block_returns(ifs.else_block, inferred_ret, expected_ret, is_last);
+          }
+        }
+        else if (stmt is Ir.CaseStmt) {
+          var cs = (Ir.CaseStmt) stmt;
+
+          foreach (var br in cs.branches) {
+            sync_lambda_block_returns(br.body, inferred_ret, expected_ret, is_last);
+          }
+
+          if (cs.else_block != null) {
+            sync_lambda_block_returns(cs.else_block, inferred_ret, expected_ret, is_last);
+          }
+        }
+        else if (is_last && stmt is Ir.ExprStmt) {
+          var estmt = (Ir.ExprStmt) stmt;
+          bool is_void_target = (expected_ret != null && expected_ret.kind == TypeKind.VOID);
+          bool should_return = (!is_void_target &&
+                                inferred_ret.kind != TypeKind.VOID &&
+                                inferred_ret.kind != TypeKind.UNKNOWN &&
+                                inferred_ret.kind != TypeKind.NIL &&
+                                estmt.expr.inferred_type.kind != TypeKind.VOID);
+          estmt.is_implicit_return = should_return;
+
+
+          if (should_return && target_ret.kind != TypeKind.VOID && target_ret.kind != TypeKind.UNKNOWN &&
+              needs_cast(estmt.expr.inferred_type, target_ret)) {
+            estmt.expr.cast_to = target_ret;
+          }
+        }
+      }
+    }
+
+    internal static bool is_c_scalar_class (RbType t) {
+      if (t.kind != TypeKind.CLASS || t.class_name == null) return false;
+      switch (t.class_name) {
+      case "int" : case "uint"
+        : case "int8" : case "uint8"
+        : case "int16" : case "uint16"
+        : case "int32" : case "uint32"
+        : case "uint64"
+        : case "long" : case "ulong"
+        : case "size_t" : case "ssize_t"
+        : case "char" : case "uchar"
+        : return true;
+
+      default:
+        return false;
+      }
+    }
+
+    private void analyze_stmt_list (Gee.List<Ir.Stmt> stmts, Scope scope, bool is_return_position) {
+      for (int i = 0; i < stmts.size; i++) {
+        bool is_tail = is_return_position && (i == stmts.size - 1);
+        var stmt = stmts[i];
+
+        if (stmt is Ir.RaiseStmt) {
+          var rstmt = (Ir.RaiseStmt) stmt;
+
+          if (rstmt.message_expr != null) {
+            infer_expr(rstmt.message_expr, scope);
+          }
+
+          if (rescue_depth == 0 && current_method != null) {
+            current_method.can_throw = true;
+          }
+        }
+        else if (stmt is Ir.BeginRescueStmt) {
+          var br = (Ir.BeginRescueStmt) stmt;
+
+          if (br.rescues.size > 0) rescue_depth++;
+          analyze_block(br.try_block, scope, is_tail);
+
+          if (br.rescues.size > 0) rescue_depth--;
+
+          foreach (var rc in br.rescues) {
+            var rscope = new Scope(scope);
+
+            if (rc.var_name != null) {
+              rscope.define_or_unify(rc.var_name, new RbType(TypeKind.CLASS, "GLib.Error"));
+            }
+            analyze_block(rc.body, rscope, is_tail);
+          }
+
+          if (br.ensure_block != null) {
+            analyze_block(br.ensure_block, scope, false);
+
+            if (br.rescues.size == 0 && rescue_depth == 0 && current_method != null) {
+              current_method.can_throw = true;
+            }
+          }
+
+          if (is_tail) {
+            var acc = br.try_block.evaluated_type;
+
+            foreach (var rc in br.rescues) {
+              acc = RbType.unify(acc, rc.body.evaluated_type);
+            }
+            collected_return_type = RbType.unify(collected_return_type, acc);
+          }
+
+
+        }
+        else if (stmt is Ir.AssignStmt) {
+          analyze_assign((Ir.AssignStmt) stmt, scope);
+        }
+        else if (stmt is Ir.IfStmt) {
+          var ifs = (Ir.IfStmt) stmt;
+          infer_expr(ifs.condition, scope);
+          analyze_block(ifs.then_block, new Scope(scope), is_tail);
+
+          if (ifs.else_block != null) {
+            analyze_block(ifs.else_block, new Scope(scope), is_tail);
+          }
+        }
+        else if (stmt is Ir.ForStmt) {
+          var f = (Ir.ForStmt) stmt;
+          var col_t = infer_expr(f.collection, scope);
+
+          if (col_t.kind == TypeKind.HASH) {
+            var entry_t = new RbType(TypeKind.CLASS, "Gee.Map.Entry");
+
+            if (col_t.type_args.size >= 1) entry_t.type_args.add(col_t.type_args.get(0));
+
+            if (col_t.type_args.size >= 2) entry_t.type_args.add(col_t.type_args.get(1));
+            f.elem_type = entry_t;
+          }
+          else if (f.collection is Ir.RangeExpr || col_t.kind == TypeKind.RANGE) {
+            f.elem_type = RbType.int64();
+          }
+          else if (col_t.type_args.size > 0) {
+            var elem = col_t.type_args.get(0).copy();
+            elem.is_nullable = false;
+            f.elem_type = elem;
+          }
+          else {
+            f.elem_type = RbType.dyn();
+          }
+
+          var loop_scope = new Scope(scope);
+          loop_scope.define_or_unify(f.var_name, f.elem_type);
+          analyze_block(f.body, loop_scope, false);
+        }
+        else if (stmt is Ir.WhileStmt) {
+          var ws = (Ir.WhileStmt) stmt;
+          infer_expr(ws.condition, scope);
+          analyze_block(ws.body, new Scope(scope), false);
+        }
+        else if (stmt is Ir.CaseStmt) {
+          var cs = (Ir.CaseStmt) stmt;
+
+          if (cs.subject != null) infer_expr(cs.subject, scope);
+
+          foreach (var br in cs.branches) {
+            foreach (var m in br.matches) infer_expr(m, scope);
+            analyze_block(br.body, new Scope(scope), is_tail);
+          }
+
+          if (cs.else_block != null) {
+            analyze_block(cs.else_block, new Scope(scope), is_tail);
+          }
+        }
+        else if (stmt is Ir.ExprStmt) {
+          var estmt = (Ir.ExprStmt) stmt;
+          infer_expr(estmt.expr, scope);
+
+          if (is_tail && estmt.expr.inferred_type.kind != TypeKind.VOID) {
+            estmt.is_implicit_return = true;
+          }
+        }
+        else if (stmt is Ir.ReturnStmt) {
+          var ret = (Ir.ReturnStmt) stmt;
+
+          if (ret.value != null) {
+            var rt = infer_expr(ret.value, scope);
+
+            if (collected_return_type != null) {
+              collected_return_type = RbType.unify(collected_return_type, rt);
+            }
+          }
+          else if (collected_return_type != null) {
+            collected_return_type = RbType.unify(collected_return_type, new RbType(TypeKind.NIL));
+          }
+        }
+        else if (stmt is Ir.NextStmt) {
+          var nxt = (Ir.NextStmt) stmt;
+
+          if (nxt.value != null) {
+            var vt = infer_expr(nxt.value, scope);
+
+            // If inside a `.map` / `.select` block, unify `next val` into the block's evaluated_type
+            if (current_block_yield_type != null) {
+              current_block_yield_type = RbType.unify(current_block_yield_type, vt);
+            }
+          }
+        }
+        else if (stmt is Ir.BreakStmt) {
+          var brk = (Ir.BreakStmt) stmt;
+
+          if (brk.value != null) {
+            var vt = infer_expr(brk.value, scope);
+
+            if (current_loop_break_type != null) {
+              current_loop_break_type = RbType.unify(current_loop_break_type, vt);
+            }
+          }
+        }
+
+      }
+
+      // scope.finalize_nil_locals ();
+    }
+    
+    private void analyze_assign (Ir.AssignStmt assign, Scope scope) {
+      var val_type = infer_expr(assign.value, scope);
+
+      if (assign.explicit_type != null && assign.value is Ir.CallExpr) {
+        var c = (Ir.CallExpr) assign.value;
+        if (c.receiver is Ir.VarRefExpr && ((Ir.VarRefExpr) c.receiver).name == "JSON" &&
+            c.method_name == "parse" && c.args.size == 1) {
+          c.inferred_type = assign.explicit_type.copy();
+          string? target_cls = null;
+          if (c.inferred_type.kind == TypeKind.CLASS) {
+            target_cls = c.inferred_type.class_name;
+          }
+          else if (c.inferred_type.kind == TypeKind.ARRAY && c.inferred_type.type_args.size > 0 &&
+                   c.inferred_type.type_args.get(0).kind == TypeKind.CLASS) {
+            target_cls = c.inferred_type.type_args.get(0).class_name;
+          }
+          if (target_cls != null) {
+            var tcsym = resolve_class_symbol(target_cls);
+            if (tcsym != null && !tcsym.is_interface && !tcsym.decl.is_external) {
+              tcsym.decl.is_gobject = true;
+              if (!tcsym.decl.interfaces.contains("Json.Serializable")) {
+                tcsym.decl.interfaces.add("Json.Serializable");
+              }
+            }
+          }
+        }
+      }
+
+
+      var target_type = assign.explicit_type ?? val_type;
+
+      var struct_init = try_lower_struct_literal(assign.value, target_type);
+      if (struct_init != null) {
+        assign.value = struct_init;
+        val_type = struct_init.inferred_type;
+      }
+      
+     var enum_init = try_coerce_enum_symbol(assign.value, target_type);
+     if (enum_init != null) {
+       assign.value = enum_init;
+       val_type = enum_init.inferred_type;
+     }
+
+
+
+      if (assign.value is Ir.ArrayExpr && ((Ir.ArrayExpr) assign.value).elements.size == 0 &&
+          target_type.kind == TypeKind.ARRAY && target_type.type_args.size > 0) {
+        assign.value.inferred_type = target_type.copy();
+      }
+      
+
+
+          if (assign.explicit_type != null && assign.explicit_type.kind == TypeKind.CLASS &&
+              assign.explicit_type.class_name != null && assign.explicit_type.class_name.contains ("<") &&
+              assign.value is Ir.CallExpr && ((Ir.CallExpr) assign.value).method_name == "new") {
+            assign.value.inferred_type = assign.explicit_type.copy ();
+          } else if (assign.explicit_type != null && needs_cast (val_type, assign.explicit_type)) {
+            assign.value.cast_to = assign.explicit_type;
+          }
+
+      switch (assign.target_kind) {
+      case Ir.AssignTargetKind.LOCAL:
+        assign.is_first_declaration = !scope.has_local(assign.target_name);
+
+        if (assign.is_first_declaration) {
+          scope.record_first_decl(assign.target_name, assign);
+        }
+
+        if (assign.explicit_type != null) {
+          scope.define_explicit(assign.target_name, target_type);
+        }
+        else {
+          scope.define_or_unify(assign.target_name, target_type);
+        }
+
+        if (assign.value is Ir.ArrayExpr || assign.value is Ir.HashExpr) {
+          var bound = scope.lookup_local(assign.target_name);
+          if (bound != null) assign.value.inferred_type = bound;
+        }
+        break;
+
+
+      case Ir.AssignTargetKind.IVAR:
+
+        if (current_class != null && assign.value is Ir.ArrayExpr &&
+            ((Ir.ArrayExpr) assign.value).elements.size == 0) {
+          var vala_field_name = "_" + assign.target_name.replace("@", "");
+
+          foreach (var f in current_class.fields.values) {
+            if ((f.name == vala_field_name || f.name == assign.target_name) &&
+                f.rb_type.kind == TypeKind.ARRAY && f.rb_type.type_args.size > 0) {
+              assign.value.inferred_type = f.rb_type.copy();
+              target_type = f.rb_type.copy();
+              break;
+            }
+          }
+        }
+        assign_class_ivar(assign.target_name, target_type, false);
+
+        break;
+
+
+
+
+
+      case Ir.AssignTargetKind.CVAR:
+        assign_class_ivar(assign.target_name, target_type, true);
+        break;
+      }
+    }
+
+    private void assign_class_ivar (string ruby_name, RbType target_type, bool is_static) {
+      if (current_class == null) return;
+      var vala_name = is_static ? ruby_name.replace("@@", "_s_") : ruby_name.replace("@", "_");
+
+      // 1. Check self & ancestors for an existing FieldDecl
+      string? cur = current_class.decl.name;
+      while (cur != null && symtab.classes.has_key(cur)) {
+        var csym = symtab.classes[cur];
+
+        if (csym.fields.has_key(vala_name)) {
+          csym.fields[vala_name].rb_type = RbType.unify(csym.fields[vala_name].rb_type, target_type);
+          return;
+        }
+        cur = csym.decl.super_class;
+      }
+
+      // 2. If not on an ancestor, record on current_class (and unify with matching attr_* property if present)
+      current_class.record_ivar(ruby_name, target_type, is_static);
+
+      if (!is_static) {
+        var raw = ruby_name.substring(1);
+        var prop = resolve_property(current_class.decl.name, raw);
+
+        if (prop != null) {
+          var unified = RbType.unify(prop.rb_type, target_type);
+          prop.rb_type = unified;
+
+          if (current_class.fields.has_key(vala_name)) {
+            current_class.fields[vala_name].rb_type = unified;
+          }
+        }
+      }
+    }
+
+    internal RbType? resolve_field_type (string start_class, string field_name) {
+      string? cur = start_class;
+      while (cur != null && symtab.classes.has_key(cur)) {
+        var csym = symtab.classes[cur];
+
+        if (csym.fields.has_key(field_name)) {
+          return csym.fields[field_name].rb_type;
+        }
+        cur = csym.decl.super_class;
+      }
+      return null;
+    }
+
+    private RbType infer_call (Ir.CallExpr call, Scope scope) {
+      foreach (var arg in call.args) {
+        infer_expr(arg, scope);
+      }
+
+
+      RbType? recv_type = call.receiver != null ? infer_expr (call.receiver, scope) : null;
+
+      var ictx = CallInferContext() {
+        call = call,
+        recv_type = recv_type,
+        scope = scope,
+        analyzer = this
+      };
+
+
+      /* if (recv_type != null && recv_type.kind == TypeKind.CLASS && recv_type.class_name == "Gee.Map.Entry" && call.args.size == 0) {
+         //... moved into HashCallInferer
+       */
+
+      CoreCallInferer.singleton.analyze_block(ref ictx);
+
+      var i=-1;
+
+      foreach (var ci in CallInferer.inferers) {
+        i++;
+        ci.infer(ref ictx);
+
+        if (ictx.is_stopped && ictx.inferred != null) {
+          call.inferred_type = ictx.inferred;
+          Ruby2Vala.debug(Ruby2Vala.debug_level(), "R2V", @"CallInferer: line, $(call.line) END -> [$(call.method_name)] -\nCallInferer:  $(ci.description)\nCallInferer:  -- stopped ctx non-null!\n");
+          return ictx.inferred;
+        }
+      }
+
+
+      // *CollectionsCallInferer*
+      // 5. Collection operators & iterators on ArrayList<T> and T[]
+
+
+      // *PropertiesCallInferer*
+      // 6. properties
+
+      // *ClassAsReceiverCallInferer*
+      // 7. Constructor call: ClassName.new(...)
+
+
+      // *ClassAsReceiverCallInferer*
+      // 8. Constructor call: ClassName.new(...)
+
+      // 9. User-defined instance or global method call
+      call.inferred_type = RbType.unknown();
+      return call.inferred_type;
+    }
+
+    private Ir.MethodDecl? find_static_in_hierarchy(ClassSymbol ? start, string name, Gee.HashSet<string>? visited = null) {
+      if (start == null) return null;
+      var seen = visited ?? new Gee.HashSet<string> ();
+
+      if (seen.contains(start.decl.name))  return null;
+      seen.add(start.decl.name);
+
+      if (start.static_methods.has_key(name))  return start.static_methods[name];
+
+      if (start.decl.super_class != null && symtab.classes.has_key(start.decl.super_class)) {
+        return find_static_in_hierarchy(symtab.classes[start.decl.super_class], name, seen);
+      }
+      return null;
+    }
+
+    public bool do_resolved (
+      out RbType? rt,
+      ClassSymbol? csym,
+      Ir.CallExpr call,
+      Ir.MethodDecl? rm = null,
+      bool mark_call_resolved = true,
+      string? exname = null,
+      RbType? infered_type = null,
+      bool is_static_call = false
+      ) {
+      Ir.MethodDecl? target = rm;
+      var name = exname ?? call.sane_method_name;
+
+      if (target == null && csym != null) {
+        if (is_static_call) {
+          target = find_static_in_hierarchy(csym, name);
+
+          // Static getter fallback: `WebContext.default` -> `WebContext.get_default()`
+          if (target == null && call.args.size == 0 && call.iterator_block == null &&
+              !name.has_prefix("get_") && !call.method_name.has_suffix("=") &&
+              !call.method_name.has_suffix("?") && !call.method_name.has_suffix("!")) {
+            var get_name = @"get_$name";
+            var get_m = find_static_in_hierarchy(csym, get_name);
+            if (get_m != null && get_m.params.size == 0) {
+              target = get_m;
+              call.method_name = get_name;
+              call.is_property_access = false;
+            }
+          }
+
+          // Static setter fallback: `WebContext.default = v` -> `WebContext.set_default(v)`
+          if (target == null && call.method_name.has_suffix("=") && call.args.size == 1 &&
+              call.method_name != "==" && call.method_name != "!=" &&
+              call.method_name != "<=" && call.method_name != ">=") {
+            var base_name = call.method_name.substring(0, call.method_name.length - 1);
+            var set_name = @"set_$base_name";
+            var set_m = find_static_in_hierarchy(csym, set_name);
+            if (set_m != null && set_m.params.size == 1) {
+              target = set_m;
+              call.method_name = set_name;
+              call.is_property_access = false;
+            }
+          }
+        }
+
+
+        if (target == null && csym.methods.has_key(name)) {
+          target = csym.methods[name];
+        }
+
+        if (target == null && !is_static_call) {
+          target = find_in_hierarchy(csym, name, false);
+        }
+      }
+      
+      if (target != null || name == "new") {
+        if (target != null) {
+          if (mark_call_resolved && name != "new") call.resolved_method = target;
+
+          if (target.can_throw) {
+            call.can_throw = true;
+
+            if (rescue_depth == 0 && current_method != null) {
+              current_method.can_throw = true;
+            }
+          }
+          propagate_call_args(call, target);
+        }
+        call.inferred_type = infered_type ?? (target != null ? target.return_type : RbType.unknown());
+        rt = call.inferred_type;
+        return true;
+      }
+
+
+      rt = null;
+      return false;
+    }
+
+    public RbType infer_expr(Ir.Expr expr, Scope scope) {
+      if (expr is Ir.ForStmt) {
+        var f = (Ir.ForStmt) expr;
+        var col_t = infer_expr(f.collection, scope);
+
+        if (f.collection is Ir.RangeExpr || col_t.kind == TypeKind.RANGE) {
+          f.elem_type = RbType.int64();
+        }
+        else if (col_t.type_args.size > 0) {
+          f.elem_type = col_t.type_args.get(0);
+        }
+        else {
+          f.elem_type = RbType.dyn();
+        }
+        var loop_scope = new Scope(scope);
+        loop_scope.define_or_unify(f.var_name, f.elem_type);
+        analyze_block(f.body, loop_scope, false);
+        return new RbType(TypeKind.VOID);
+      }
+
+      if (expr is Ir.KeywordArgExpr) {
+        var kw = (Ir.KeywordArgExpr) expr;
+        kw.inferred_type = infer_expr(kw.value, scope);
+        return kw.inferred_type;
+      }
+
+      if (expr is Ir.AssocSplatExpr) {
+        var asp = (Ir.AssocSplatExpr) expr;
+
+        if (asp.expr != null) {
+          var inner_t = infer_expr(asp.expr, scope);
+
+          if (inner_t.kind == TypeKind.HASH) {
+            asp.inferred_type = inner_t;
+          }
+          else {
+            asp.inferred_type = RbType.hash_of(RbType.string(), RbType.dyn());
+          }
+        }
+        else {
+          asp.inferred_type = RbType.hash_of(RbType.string(), RbType.dyn());
+        }
+        return asp.inferred_type;
+      }
+
+
+      if (expr is Ir.SplatExpr) {
+        var sp = (Ir.SplatExpr) expr;
+
+        if (sp.expr != null) {
+          var inner_t = infer_expr(sp.expr, scope);
+
+          if (inner_t.kind == TypeKind.ARRAY && inner_t.element_type != null) {
+            sp.inferred_type = inner_t;
+          }
+          else {
+            sp.inferred_type = RbType.array_of(inner_t.kind == TypeKind.UNKNOWN ? RbType.dyn() : inner_t);
+          }
+        }
+        else {
+          sp.inferred_type = RbType.array_of(RbType.dyn());
+        }
+        return sp.inferred_type;
+      }
+
+
+      foreach (var f in LanguageFeature.features) {
+        var ret = f.infer_expr(this, expr, scope);
+
+        if (ret!=null) return ret;
+      }
+
+
+      if (expr is Ir.LiteralExpr) {
+        return expr.inferred_type;
+      }
+
+      // core $ global handling
+      if (expr is Ir.GlobalRefExpr) {
+        var g = (Ir.GlobalRefExpr) expr;
+
+        var st = RbType.string();
+        st.is_nullable = true;
+        g.inferred_type = st;
+        return st;
+      }
+
+
+      if (expr is Ir.MethodRefExpr) {
+        var mref = (Ir.MethodRefExpr) expr;
+        RbType? recv_t = null;
+
+        if (mref.receiver != null) {
+          recv_t = infer_expr(mref.receiver, scope);
+
+          // Handle ClassName.method(:foo) where receiver is a class/namespace symbol
+          if (mref.receiver is Ir.VarRefExpr) {
+            var cname = ((Ir.VarRefExpr) mref.receiver).name;
+
+            if (symtab.classes.has_key(cname) && symtab.classes[cname].methods.has_key(mref.method_name)) {
+              mref.resolved_method = symtab.classes[cname].methods[mref.method_name];
+            }
+          }
+        } else if (current_class != null) {
+          var full_cls = (current_class.decl.namespace_name != null && current_class.decl.namespace_name.length > 0)
+                         ? @"$(current_class.decl.namespace_name).$(current_class.decl.name)"
+                         : current_class.decl.name;
+          recv_t = new RbType(TypeKind.CLASS, full_cls);
+        }
+
+        if (mref.resolved_method == null) {
+          mref.resolved_method = resolve_method(recv_t, mref.method_name);
+        }
+
+        // Also check GObject signals on the receiver class hierarchy if not in methods
+        if (mref.resolved_method == null && recv_t != null && recv_t.class_name != null) {
+          string? cur = recv_t.class_name;
+          while (cur != null) {
+            if (!symtab.classes.has_key(cur) && current_class != null &&
+                current_class.decl.namespace_name != null && current_class.decl.namespace_name.length > 0) {
+              var qualified = @"$(current_class.decl.namespace_name).$cur";
+              if (symtab.classes.has_key(qualified)) cur = qualified;
+            }
+            if (!symtab.classes.has_key(cur)) break;
+
+            var csym = symtab.classes[cur];
+            if (csym.signals.has_key(mref.method_name)) {
+              mref.resolved_method = csym.signals[mref.method_name];
+              break;
+            }
+            cur = csym.decl.super_class;
+          }
+        }
+
+
+        mref.inferred_type = new RbType(TypeKind.DELEGATE, mref.method_name);
+        return mref.inferred_type;
+      }
+
+
+      if (expr is Ir.TernaryExpr) {
+        var tern = (Ir.TernaryExpr) expr;
+        infer_expr(tern.cond, scope);
+        var tt = infer_expr(tern.true_expr, scope);
+        var ft = infer_expr(tern.false_expr, scope);
+        tern.inferred_type = RbType.unify(tt, ft);
+        return tern.inferred_type;
+      }
+
+      if (expr is Ir.LambdaExpr) {
+        var lam = (Ir.LambdaExpr) expr;
+        lam.captured_scope = scope;
+        analyze_lambda_body(lam, scope);
+
+        if (lam.inferred_type.kind == TypeKind.UNKNOWN) {
+          lam.inferred_type = new RbType(TypeKind.DELEGATE, "Lambda");
+        }
+        return lam.inferred_type;
+      }
+
+
+
+      if (expr is Ir.YieldExpr) {
+        var y = (Ir.YieldExpr) expr;
+
+        foreach (var arg in y.args) {
+          infer_expr(arg, scope);
+        }
+
+        if (current_method != null && current_method.block_param_name != null) {
+          var btype = scope.lookup_local(current_method.block_param_name);
+
+          if (btype != null && btype.class_name != null && symtab.delegates.has_key(btype.class_name)) {
+            var del_decl = symtab.delegates[btype.class_name];
+            propagate_call_args_list(y.args, del_decl);
+            y.inferred_type = del_decl.return_type;
+            return y.inferred_type;
+          }
+        }
+        y.inferred_type = RbType.dyn();
+        return y.inferred_type;
+      }
+
+
+
+      if (expr is Ir.VarRefExpr) {
+        var vref = (Ir.VarRefExpr) expr;
+
+        if (vref.name == "self" && current_class != null) {
+          vref.inferred_type = new RbType(TypeKind.CLASS, current_class.decl.name);
+          return vref.inferred_type;
+        }
+
+        if (vref.kind == Ir.AssignTargetKind.LOCAL) {
+          vref.inferred_type = scope.lookup_local(vref.name) ?? RbType.unknown();
+
+          if (vref.name == "ARGV") vref.inferred_type = RbType.vala_array_of(RbType.string());
+
+          if (vref.name == "_rb_progname") vref.inferred_type = RbType.string();
+        }
+        else if (current_class != null) {
+          var fname = vref.name.replace("@@", "_s_").replace("@", "_");
+          var ftype = resolve_field_type(current_class.decl.name, fname);
+
+          if (ftype == null && vref.kind == Ir.AssignTargetKind.IVAR) {
+            var prop = resolve_property(current_class.decl.name, vref.name.substring(1));
+
+            if (prop != null) ftype = prop.rb_type;
+          }
+          vref.inferred_type = ftype ?? RbType.unknown();
+        }
+
+
+        return vref.inferred_type;
+      }
+
+      if (expr is Ir.NotExpr) {
+        var ne = (Ir.NotExpr) expr;
+        infer_expr(ne.inner, scope);
+        ne.inferred_type = RbType.bool();
+        return ne.inferred_type;
+      }
+
+      if (expr is Ir.InterpolatedStringExpr) {
+        var interp = (Ir.InterpolatedStringExpr) expr;
+
+        foreach (var p in interp.parts) infer_expr(p, scope);
+        interp.inferred_type = RbType.string();
+        return interp.inferred_type;
+      }
+
+
+      if (expr is Ir.ArrayExpr) {
+        var arr = (Ir.ArrayExpr) expr;
+        // var elem_t = RbType.unknown ();
+        // Inside `if (expr is Ir.ArrayExpr)`:
+        RbType elem_t = RbType.unknown();
+
+        foreach (var el in arr.elements) {
+          var et = infer_expr(el, scope);
+
+          if (el is Ir.SplatExpr && et.kind == TypeKind.ARRAY && et.element_type != null) {
+            elem_t = RbType.unify(elem_t, et.element_type);
+          }
+          else {
+            elem_t = RbType.unify(elem_t, et);
+          }
+
+        }
+
+        if (elem_t.kind == TypeKind.DYNAMIC) {
+          foreach (var el in arr.elements) {
+            if (needs_cast(el.inferred_type, elem_t)) {
+              el.cast_to = elem_t;
+            }
+          }
+        }
+
+        //arr.inferred_type = RbType.array_of (elem_t.kind == TypeKind.UNKNOWN ? RbType.unknown () : elem_t);
+        if (elem_t.kind == TypeKind.UNKNOWN) {
+          pending_empty_arrays.add(arr);
+        }
+        arr.inferred_type = RbType.array_of(elem_t);
+
+        return arr.inferred_type;
+
+      }
+
+      if (expr is Ir.HashExpr) {
+        var hash = (Ir.HashExpr) expr;
+        var htype = new RbType(TypeKind.HASH);
+
+        if (hash.entries.size == 0) {
+          htype.type_args.add(RbType.unknown());
+          htype.type_args.add(RbType.unknown());
+          hash.inferred_type = htype;
+          return htype;
+        }
+
+        var k_type = RbType.unknown();
+        var v_type = RbType.unknown();
+
+        foreach (var entry in hash.entries) {
+          var kt = infer_expr(entry.key, scope);
+          var vt = infer_expr(entry.value, scope);
+          k_type = RbType.unify(k_type, kt);
+          v_type = RbType.unify(v_type, vt);
+        }
+
+        // Box/cast individual keys or values when unified type widens (e.g. int + string -> RbValue)
+        foreach (var entry in hash.entries) {
+          if (needs_cast(entry.key.inferred_type, k_type)) {
+            entry.key.cast_to = k_type;
+          }
+
+          if (needs_cast(entry.value.inferred_type, v_type)) {
+            entry.value.cast_to = v_type;
+          }
+        }
+
+        htype.type_args.add(k_type);
+        htype.type_args.add(v_type);
+        hash.inferred_type = htype;
+        return htype;
+      }
+
+
+      if (expr is Ir.BinaryExpr) {
+         var bin = (Ir.BinaryExpr) expr;
+         var lt = infer_expr(bin.left, scope);
+         var rt = infer_expr(bin.right, scope);
+
+         var enum_r = try_coerce_enum_symbol(bin.right, lt);
+         if (enum_r != null) { bin.right = enum_r; rt = enum_r.inferred_type; }
+         var enum_l = try_coerce_enum_symbol(bin.left, rt);
+         if (enum_l != null) { bin.left = enum_l; lt = enum_l.inferred_type; }
+
+     if (bin.op == "&&") {
+       if (lt.kind == TypeKind.BOOL && rt.kind == TypeKind.BOOL) {
+         bin.inferred_type = RbType.bool();
+       } else if (rt.kind == TypeKind.BOOL) {
+         bin.inferred_type = RbType.bool();
+       } else {
+         bin.inferred_type = rt.as_nullable();
+       }
+       return bin.inferred_type;
+     }
+
+     if (bin.op == "||") {
+       if (lt.kind == TypeKind.BOOL && rt.kind == TypeKind.BOOL) {
+         bin.inferred_type = RbType.bool();
+       } else {
+         var unified = RbType.unify(lt, rt);
+         if (!rt.is_nullable && rt.kind != TypeKind.NIL) {
+           unified.is_nullable = false;
+         }
+         bin.inferred_type = unified;
+       }
+       return bin.inferred_type;
+     }
+     
+             // Numeric promotion when one operand is Float/double (`GLib.TimeSpan / 1000000.0` -> `Float`)
+        if (bin.op == "+" || bin.op == "-" || bin.op == "*" || bin.op == "/") {
+          bool l_float = (lt.kind == TypeKind.FLOAT || (lt.kind == TypeKind.CLASS && (lt.class_name == "double" || lt.class_name == "float")));
+          bool r_float = (rt.kind == TypeKind.FLOAT || (rt.kind == TypeKind.CLASS && (rt.class_name == "double" || rt.class_name == "float")));
+          if (l_float || r_float) {
+            bin.inferred_type = new RbType(TypeKind.FLOAT);
+            return bin.inferred_type;
+          }
+        }
+
+     
+             // Class operator overloading (`+`, `-`, `*`, `/`, `%`, `<<`, `>>`, `<`, `<=`, `>`, `>=`, `<=>`)
+        if (lt.kind == TypeKind.CLASS && lt.class_name != null) {
+          var op_fn = operator_method_name(bin.op);
+          //var op_m = (op_fn != null) ? resolve_method(lt, op_fn) : null;
+          var op_m = (op_fn != null) ? resolve_operator_method(lt, op_fn, rt) : null;
+          if (op_m != null && op_m.params.size >= 1) {
+            bin.resolved_method = op_m;
+            var p0 = op_m.params.get(0).rb_type;
+            if (needs_cast(rt, p0)) {
+              bin.right.cast_to = p0;
+            }
+            bin.inferred_type = op_m.return_type;
+            return bin.inferred_type;
+          }
+
+          // Derive `<`, `<=`, `>`, `>=`, `==`, `!=` from `<=>` (`_op_cmp`) or Vala `compare(...)`
+          if (bin.op == "<" || bin.op == "<=" || bin.op == ">" || bin.op == ">=" ||
+              ((bin.op == "==" || bin.op == "!=") && rt.kind != TypeKind.NIL)) {
+            var cmp_m = resolve_method(lt, "_op_cmp") ?? resolve_method(lt, "compare");
+            if (cmp_m != null && cmp_m.params.size == 1) {
+              bin.resolved_method = cmp_m;
+              var p0 = cmp_m.params.get(0).rb_type;
+              if (needs_cast(rt, p0)) {
+                bin.right.cast_to = p0;
+              }
+              bin.inferred_type = RbType.bool();
+              return bin.inferred_type;
+            }
+          }
+        }
+
+
+
+        if (bin.op == "==" || bin.op == "!=" || bin.op == "<" ||
+            bin.op == ">" || bin.op == "<=" || bin.op == ">=" || bin.op == "=~" || bin.op == "!~") {
+          bin.inferred_type = RbType.bool();
+        }
+        else {
+          bin.inferred_type = RbType.unify(lt, rt);
+        }
+        return bin.inferred_type;
+      }
+
+
+      if (expr is Ir.ArrayExpr) {
+        var arr = (Ir.ArrayExpr) expr;
+        var elem_t = RbType.unknown();
+
+        foreach (var el in arr.elements) {
+          elem_t = RbType.unify(elem_t, infer_expr(el, scope));
+        }
+
+        if (elem_t.kind == TypeKind.UNKNOWN) elem_t = RbType.dyn();
+        arr.inferred_type = RbType.array_of(elem_t);
+        return arr.inferred_type;
+      }
+
+      if (expr is Ir.CallExpr) {
+        return infer_call((Ir.CallExpr)expr, scope);
+      }
+
+      if (expr is Ir.OrAssignExpr) {
+        var oa = (Ir.OrAssignExpr) expr;
+        var val_type = infer_expr(oa.value, scope);
+
+        if (oa.target_kind == Ir.AssignTargetKind.LOCAL) {
+          scope.define_or_unify(oa.target_name, val_type);
+          oa.inferred_type = scope.lookup_local(oa.target_name) ?? val_type;
+        }
+        else if (current_class != null) {
+          bool is_static = (oa.target_kind == Ir.AssignTargetKind.CVAR);
+          // Nullable backing field so `this._cache ??= val` is valid Vala
+          current_class.record_ivar(oa.target_name, val_type.as_nullable(), is_static);
+          oa.inferred_type = val_type;
+        }
+        else {
+          oa.inferred_type = val_type;
+        }
+        return oa.inferred_type;
+      }
+
+      if (expr is Ir.SuperExpr) {
+        var sup = (Ir.SuperExpr) expr;
+
+        // If bare `super`, populate args from enclosing method's parameters
+        if (sup.is_forwarding && sup.args.size == 0 && current_method != null) {
+          foreach (var p in current_method.params) {
+            var vref = new Ir.VarRefExpr();
+            vref.kind = Ir.AssignTargetKind.LOCAL;
+            vref.name = p.name;
+            vref.inferred_type = p.rb_type;
+            sup.args.add(vref);
+          }
+        }
+
+        foreach (var arg in sup.args) {
+          infer_expr(arg, scope);
+        }
+
+        // Resolve superclass method signature if superclass is defined in Ruby
+        if (current_class != null && current_class.decl.super_class != null && current_method != null) {
+          var super_name = current_class.decl.super_class;
+
+          if (symtab.classes.has_key(super_name)) {
+            var super_cls = symtab.classes[super_name];
+
+            if ((sup.named_args.size > 0) || ((sup.args.size == 0) && super_cls.decl.is_external)) sup.use_gobject_construct = true;
+
+            if (super_cls.methods.has_key(current_method.name)) {
+              var super_m = super_cls.methods[current_method.name];
+              propagate_call_args_list(sup.args, super_m);
+              sup.inferred_type = super_m.return_type;
+              return sup.inferred_type;
+            }
+          }
+        }
+
+        sup.inferred_type = new RbType(TypeKind.VOID);
+        return sup.inferred_type;
+      }
+
+      if (expr is Ir.CompoundAssignExpr) {
+        var ca = (Ir.CompoundAssignExpr) expr;
+        var val_type = infer_expr(ca.value, scope);
+
+        if (ca.target_kind == Ir.AssignTargetKind.LOCAL) {
+          scope.define_or_unify(ca.target_name, val_type);
+          ca.inferred_type = scope.lookup_local(ca.target_name) ?? val_type;
+        }
+        else if (current_class != null) {
+          bool is_static = (ca.target_kind == Ir.AssignTargetKind.CVAR);
+          current_class.record_ivar(ca.target_name, val_type, is_static);
+          var fname = is_static
+                      ? ca.target_name.replace("@@", "_s_")
+                      : ca.target_name.replace("@", "_");
+          ca.inferred_type = current_class.fields.has_key(fname)
+                             ? current_class.fields[fname].rb_type
+                             : val_type;
+        }
+        else {
+          ca.inferred_type = val_type;
+        }
+        return ca.inferred_type;
+      }
+
+      return expr.inferred_type;
+    }
+
+    // Propagates call-site argument types into unannotated parameters, or casts arguments if param
+    // is typed
+    private void propagate_call_args (Ir.CallExpr call, Ir.MethodDecl target) {
+      foreach (var p in target.params) {
+        if (p.is_rest) {
+          rest_calls.add(call);
+          break;
+        }
+      }
+      propagate_call_args_list(call.args, target);
+    }
+
+    private Ir.MethodDecl? resolve_operator_method (RbType recv_t, string op_fn, RbType arg_t) {
+      if (recv_t.kind != TypeKind.CLASS || recv_t.class_name == null) return null;
+      var candidates = new Gee.ArrayList<Ir.MethodDecl> ();
+      string? cur = recv_t.class_name;
+      while (cur != null) {
+        var csym = resolve_class_symbol(cur);
+        if (csym == null) break;
+        foreach (var m in csym.decl.methods) {
+          var sane = sanitize_rb_ident(m.name);
+          if (!m.is_static && !m.is_constructor && m.params.size >= 1 &&
+              (sane == op_fn || sane.has_prefix(@"$(op_fn)_"))) {
+            candidates.add(m);
+          }
+        }
+
+        cur = csym.decl.super_class;
+      }
+      if (candidates.size == 0) return null;
+      if (candidates.size == 1) return candidates.get(0);
+
+      // Pass 1: exact parameter type match (comparing resolved ClassSymbols so `Time` == `Ruby.Time`)
+      foreach (var m in candidates) {
+        var p0 = m.params.get(0).rb_type;
+        if (p0.kind == arg_t.kind) {
+          if (p0.kind != TypeKind.CLASS) return m;
+          if (p0.class_name == arg_t.class_name) return m;
+          var p_csym = (p0.class_name != null) ? resolve_class_symbol(p0.class_name) : null;
+          var a_csym = (arg_t.class_name != null) ? resolve_class_symbol(arg_t.class_name) : null;
+          if (p_csym != null && p_csym == a_csym) return m;
+        }
+      }
+      // Pass 2: numeric widening (`Integer` -> `Float`)
+      foreach (var m in candidates) {
+        var p0 = m.params.get(0).rb_type;
+        if ((p0.kind == TypeKind.FLOAT || p0.kind == TypeKind.INT) &&
+            (arg_t.kind == TypeKind.INT || arg_t.kind == TypeKind.FLOAT || is_c_scalar_class(arg_t))) {
+          return m;
+        }
+      }
+      return candidates.get(0);
+
+      return candidates.get(0);
+    }
+
+
+    internal Ir.Expr? try_coerce_enum_symbol (Ir.Expr expr, RbType? expected_t) {
+      if (expected_t == null || expected_t.kind != TypeKind.CLASS || expected_t.class_name == null) {
+        return null;
+      }
+      if (!(expr is Ir.LiteralExpr)) return null;
+      var lit = (Ir.LiteralExpr) expr;
+      if (!lit.is_symbol) return null;
+
+      var csym = resolve_class_symbol(expected_t.class_name);
+      if (csym == null || !csym.is_enum) return null;
+
+      var raw = lit.raw_value;
+      if (raw.length >= 2 && raw.has_prefix("\"") && raw.has_suffix("\"")) {
+        raw = raw.substring(1, raw.length - 2);
+      }
+      var member = raw.up().replace("-", "_");
+
+      if (!csym.fields.has_key(member)) return null;
+
+      var enum_ref = new Ir.LiteralExpr(expected_t.copy(), @"$(csym.decl.name).$member");
+      return enum_ref;
+    }
+
+
+    private void propagate_call_args_list (Gee.List<Ir.Expr> args, Ir.MethodDecl target) {
+      // Separate positional args from keyword/assoc-splat args
+      var pos_args = new Gee.ArrayList<Ir.Expr> ();
+      var kw_args = new Gee.ArrayList<Ir.Expr> ();
+
+      foreach (var a in args) {
+        if (a is Ir.KeywordArgExpr || a is Ir.AssocSplatExpr) {
+          kw_args.add(a);
+        }
+        else {
+          pos_args.add(a);
+        }
+      }
+
+      // Locate positional boundary (`rest_idx` or first `is_keyword` / `is_keyword_rest`)
+      int rest_idx = -1;
+      int first_kw_param_idx = target.params.size;
+
+      for (int j = 0; j < target.params.size; j++) {
+        if (target.params[j].is_rest && rest_idx == -1) {
+          rest_idx = j;
+        }
+
+        if ((target.params[j].is_keyword || target.params[j].is_keyword_rest) && first_kw_param_idx == target.params.size) {
+          first_kw_param_idx = j;
+        }
+      }
+
+      // 1. Fixed positional parameters
+      int fixed_limit = (rest_idx != -1) ? rest_idx : first_kw_param_idx;
+      int count = int.min(pos_args.size, fixed_limit);
+
+      for (int i = 0; i < count; i++) {
+        var arg = pos_args.get(i);
+
+        if (arg is Ir.SplatExpr) continue;
+
+        var param = target.params.get(i);
+        arg.pass_direction = param.direction;
+        arg.expected_param_type = param.rb_type;
+
+        var arg_struct_init = try_lower_struct_literal(arg, param.rb_type);
+        if (arg_struct_init != null) {
+          pos_args[i] = arg_struct_init;
+          int orig_idx = args.index_of(arg);
+          if (orig_idx >= 0) args[orig_idx] = arg_struct_init;
+          continue;
+        }
+       // print("%d\n",arg.line);
+        var enum_arg = try_coerce_enum_symbol(arg, param.rb_type);
+        if (enum_arg != null) {
+          pos_args[i] = enum_arg;
+          int orig_idx = args.index_of(arg);
+          if (orig_idx >= 0) args[orig_idx] = enum_arg;
+          continue;
+        }
+
+
+        if (arg is Ir.LambdaExpr && param.rb_type.class_name != null &&
+            symtab.delegates.has_key(param.rb_type.class_name)) {
+          var del_decl = symtab.delegates[param.rb_type.class_name];
+          var lam = (Ir.LambdaExpr) arg;
+          lam.expected_param_type = param.rb_type;
+
+          int pcount = int.min(lam.params.size, del_decl.params.size);
+
+          for (int j = 0; j < pcount; j++) {
+            lam.params.get(j).rb_type = del_decl.params.get(j).rb_type;
+            lam.params.get(j).direction = del_decl.params.get(j).direction;
+          }
+
+          lam.inferred_type = param.rb_type;
+          var outer = (lam.captured_scope as Scope) ?? new Scope();
+          analyze_lambda_body(lam, outer);
+          continue;
+        }
+
+
+
+               if (param.direction == Ir.ParamDirection.OUT && arg is Ir.LiteralExpr && arg.inferred_type.kind == TypeKind.NIL) {
+          continue;
+        }
+
+        if (arg.inferred_type.kind == TypeKind.UNKNOWN) continue;
+
+        if (param.direction != Ir.ParamDirection.OUT) {
+          if (param.is_explicit) {
+            if (needs_cast(arg.inferred_type, param.rb_type)) {
+              arg.cast_to = param.rb_type;
+            }
+          }
+          else {
+            param.rb_type = RbType.unify(param.rb_type, arg.inferred_type);
+
+            if (needs_cast(arg.inferred_type, param.rb_type)) {
+              arg.cast_to = param.rb_type;
+            }
+          }
+        }
+      }
+
+      // Synthesize discard `out` arguments for omitted trailing `OUT` parameters
+      // (e.g., `Json.gobject_to_data(user)` -> `Json.gobject_to_data(user, out _out_N)`)
+      if (pos_args.size < fixed_limit) {
+        for (int i = pos_args.size; i < fixed_limit; i++) {
+          var param = target.params.get(i);
+          if (param.direction == Ir.ParamDirection.OUT) {
+            var discard = new Ir.LiteralExpr(new RbType(TypeKind.NIL), "null");
+
+            discard.pass_direction = Ir.ParamDirection.OUT;
+            discard.expected_param_type = param.rb_type;
+            args.add(discard);
+          }
+          else {
+            break;
+          }
+        }
+      }
+
+      // 2. Positional `*rest` parameter (stopping before any trailing params like `&block`)
+      int trailing_after_rest = (rest_idx != -1) ? (first_kw_param_idx - (rest_idx + 1)) : 0;
+      int rest_end = (rest_idx != -1) ? int.max(rest_idx, pos_args.size - trailing_after_rest) : pos_args.size;
+
+      if (rest_idx != -1 && rest_end > rest_idx) {
+        var rest_param = target.params[rest_idx];
+
+        if (!rest_param.is_explicit) {
+          RbType elem_t = rest_param.rb_type.element_type ?? RbType.unknown();
+
+          if (!seen_rest_params.contains(rest_param)) {
+            seen_rest_params.add(rest_param);
+
+            if (elem_t.kind == TypeKind.DYNAMIC) {
+              elem_t = RbType.unknown();
+            }
+          }
+
+          for (int i = rest_idx; i < rest_end; i++) {
+            var arg = pos_args[i];
+            var arg_t = arg.inferred_type;
+
+            if (arg_t == null || arg_t.kind == TypeKind.UNKNOWN) continue;
+
+            if (arg is Ir.SplatExpr && arg_t.kind == TypeKind.ARRAY && arg_t.element_type != null) {
+              elem_t = RbType.unify(elem_t, arg_t.element_type);
+            }
+            else {
+              elem_t = RbType.unify(elem_t, arg_t);
+            }
+          }
+
+          if (elem_t.kind != TypeKind.UNKNOWN) {
+            rest_param.rb_type = RbType.array_of(elem_t);
+          }
+        }
+
+        var target_elem_t = rest_param.rb_type.element_type ?? RbType.dyn();
+
+        for (int i = rest_idx; i < rest_end; i++) {
+          var arg = pos_args[i];
+
+          if (!(arg is Ir.SplatExpr) && needs_cast(arg.inferred_type, target_elem_t)) {
+            arg.cast_to = target_elem_t;
+          }
+        }
+      }
+
+      // 2b. Trailing parameters after `*rest` (such as `&block`)
+      if (rest_idx != -1 && trailing_after_rest > 0) {
+        for (int t = 0; t < trailing_after_rest && (rest_end + t) < pos_args.size; t++) {
+          var arg = pos_args[rest_end + t];
+          var param = target.params[rest_idx + 1 + t];
+          if (arg is Ir.LambdaExpr && param.rb_type.class_name != null &&
+              symtab.delegates.has_key(param.rb_type.class_name)) {
+            var del_decl = symtab.delegates[param.rb_type.class_name];
+            var lam = (Ir.LambdaExpr) arg;
+            lam.expected_param_type = param.rb_type;
+            int pcount = int.min(lam.params.size, del_decl.params.size);
+            for (int j = 0; j < pcount; j++) {
+              lam.params.get(j).rb_type = del_decl.params.get(j).rb_type;
+              lam.params.get(j).direction = del_decl.params.get(j).direction;
+            }
+            lam.inferred_type = param.rb_type;
+            var outer = (lam.captured_scope as Scope) ?? new Scope();
+            analyze_lambda_body(lam, outer);
+          }
+        }
+      }
+
+
+      // 3. Keyword & `**kwargs` parameters (skip when calling external Vala `...` varargs)
+      if (target.has_varargs || kw_args.size == 0) return;
+
+      Ir.ParamDecl ? kw_rest_param = null;
+      var kw_param_map = new Gee.HashMap<string, Ir.ParamDecl> ();
+
+      foreach (var p in target.params) {
+        if (p.is_keyword) kw_param_map[p.name] = p;
+
+        if (p.is_keyword_rest) kw_rest_param = p;
+      }
+
+      foreach (var a in kw_args) {
+        if (a is Ir.KeywordArgExpr) {
+          var kw = (Ir.KeywordArgExpr) a;
+          var val_t = kw.value.inferred_type;
+
+          if (kw_param_map.has_key(kw.key)) {
+            var p = kw_param_map[kw.key];
+
+            if (val_t != null && val_t.kind != TypeKind.UNKNOWN) {
+              if (p.is_explicit) {
+                if (needs_cast(val_t, p.rb_type))  kw.value.cast_to = p.rb_type;
+              }
+              else {
+                p.rb_type = RbType.unify(p.rb_type, val_t);
+
+                if (needs_cast(val_t, p.rb_type))  kw.value.cast_to = p.rb_type;
+              }
+            }
+          }
+          else if (kw_rest_param != null && !kw_rest_param.is_explicit) {
+            var cur_val_t = (kw_rest_param.rb_type.type_args.size >= 2)
+                            ? kw_rest_param.rb_type.type_args.get(1)
+                            : RbType.dyn();
+
+            if (val_t != null && val_t.kind != TypeKind.UNKNOWN) {
+              var unified_v = RbType.unify(cur_val_t, val_t);
+              kw_rest_param.rb_type = RbType.hash_of(RbType.string(), unified_v);
+            }
+          }
+        }
+      }
+    }
+
+    internal ClassSymbol? resolve_class_symbol (string? raw_name) {
+      if (raw_name == null || raw_name.length == 0) return null;
+      string name = raw_name;
+      int lt = name.index_of ("<");
+      if (lt > 0) {
+        name = name.substring (0, lt);
+      }
+      if (symtab.classes.has_key (name)) return symtab.classes[name];
+
+      if (current_class != null && current_class.decl.namespace_name != null &&
+          current_class.decl.namespace_name.length > 0) {
+        var ns = current_class.decl.namespace_name;
+        var q1 = @"$ns.$name";
+        if (symtab.classes.has_key (q1)) return symtab.classes[q1];
+
+        int dot = ns.last_index_of (".");
+        while (dot > 0) {
+          ns = ns.substring (0, dot);
+          var q2 = @"$ns.$name";
+          if (symtab.classes.has_key (q2)) return symtab.classes[q2];
+          dot = ns.last_index_of (".");
+        }
+      }
+      return null;
+    }
+
+    internal Ir.PropertyDecl? resolve_property(string start_class, string prop_name, Gee.HashSet<string>? visited = null) {
+      var csym = resolve_class_symbol (start_class);
+      if (csym == null) return null;
+      var seen = visited ?? new Gee.HashSet<string> ();
+      if (seen.contains (csym.decl.name)) return null;
+      seen.add (csym.decl.name);
+
+      if (csym.properties.has_key (prop_name)) {
+        return csym.properties[prop_name];
+      }
+
+      foreach (var iface in csym.decl.interfaces) {
+        var found = resolve_property (iface, prop_name, seen);
+        if (found != null) return found;
+      }
+
+      if (csym.decl.super_class != null) {
+        return resolve_property (csym.decl.super_class, prop_name, seen);
+      }
+      return null;
+    }
+
+
+    internal Ir.MethodDecl? resolve_method(RbType ? recv_type, string method_name) {
+      ClassSymbol? start_sym = null;
+
+      if (recv_type != null && recv_type.kind == TypeKind.CLASS && recv_type.class_name != null) {
+        start_sym = resolve_class_symbol (recv_type.class_name);
+      }
+      else if (recv_type == null && current_class != null) {
+        start_sym = current_class;
+      }
+
+      if (start_sym != null) {
+        // When calling a bare helper inside `def self.foo`, check static_methods first
+        if (recv_type == null && current_method != null && current_method.is_static) {
+          var stat_m = find_static_in_hierarchy (start_sym, method_name);
+
+          if (stat_m != null) return stat_m;
+        }
+
+        if (start_sym.methods.has_key (method_name))  return start_sym.methods[method_name];
+
+        if (start_sym.signals.has_key (method_name))  return start_sym.signals[method_name];
+        var inherited = find_in_hierarchy (start_sym, method_name, false) ?? find_in_hierarchy (start_sym, method_name, true);
+
+        if (inherited != null) return inherited;
+      }
+
+      if (symtab.global_methods.has_key (method_name)) {
+        return symtab.global_methods[method_name];
+      }
+      return null;
+    }
+
+
+
+    internal bool needs_cast (RbType from, RbType to) {
+
+      if (to.kind == TypeKind.INT && is_c_scalar_class(from)) return false;
+
+      if (is_c_scalar_class(to) && from.kind == TypeKind.INT) return true;
+
+      if (to.kind == TypeKind.DYNAMIC && from.kind != TypeKind.DYNAMIC) return true;
+
+      if (from.kind == TypeKind.UNKNOWN || to.kind == TypeKind.UNKNOWN) return false;
+
+      if (from.kind == TypeKind.NIL && to.is_nullable) return false;
+
+      // Generic type parameters (e.g., `T`, `K`) accept any argument in Vala without casting
+      if (to.kind == TypeKind.CLASS && to.class_name != null &&
+          !is_c_scalar_class(to) && !to.class_name.contains(".") &&
+          resolve_class_symbol(to.class_name) == null) {
+        return false;
+      }
+
+      // Vala lambdas & method references convert implicitly to any matching delegate parameter
+      if (from.kind == TypeKind.DELEGATE) return false;
+
+      if (from.kind == to.kind && from.is_nullable == to.is_nullable && from.class_name == to.class_name) return false;
+      return true;
+    }
+
+    // Field on TypeAnalyzer:
+    private Gee.ArrayList<Ir.CallExpr> rest_calls = new Gee.ArrayList<Ir.CallExpr> ();
+
+    // =========================================================================
+    // CLEANUP: Promote any remaining UNKNOWN types to DYNAMIC (RbValue)
+    // =========================================================================
+    private void finalize_unknowns () {
+      foreach (var csym in symtab.classes.values) {
+        if (csym.decl.is_external) continue;
+
+        foreach (var p in csym.decl.properties) {
+          var backing_name = @"_$(p.name)";
+
+          if (csym.fields.has_key(backing_name)) {
+            var unified = RbType.unify(p.rb_type, csym.fields[backing_name].rb_type);
+            p.rb_type = unified;
+            csym.fields[backing_name].rb_type = unified;
+          }
+
+          if (p.rb_type.kind == TypeKind.UNKNOWN) p.rb_type.kind = TypeKind.DYNAMIC;
+        }
+
+        foreach (var f in csym.fields.values) {
+          if (f.rb_type.kind == TypeKind.UNKNOWN) f.rb_type.kind = TypeKind.DYNAMIC;
+        }
+
+        foreach (var m in csym.decl.methods) {
+          if (m.is_external) continue;
+
+          foreach (var p in m.params) {
+            if (p.rb_type.kind == TypeKind.UNKNOWN) p.rb_type.kind = TypeKind.DYNAMIC;
+          }
+
+          if (!m.is_constructor && m.return_type.kind == TypeKind.UNKNOWN) {
+            m.return_type.kind = block_has_value_return(m.body) ? TypeKind.DYNAMIC : TypeKind.VOID;
+          }
+
+          if (m.body != null) {
+            sync_returns_recursive(m.body, m);
+          }
+        }
+      }
+
+      foreach (var m in symtab.global_methods.values) {
+        if (m.is_external) continue;
+
+        foreach (var p in m.params) {
+          if (p.rb_type.kind == TypeKind.UNKNOWN) p.rb_type.kind = TypeKind.DYNAMIC;
+        }
+
+        if (m.return_type.kind == TypeKind.UNKNOWN) {
+          m.return_type.kind = block_has_value_return(m.body) ? TypeKind.DYNAMIC : TypeKind.VOID;
+        }
+
+        if (m.body != null) {
+          sync_returns_recursive(m.body, m);
+        }
+      }
+    }
+
+    private bool block_has_value_return (Ir.Block? block) {
+      if (block == null) return false;
+
+      foreach (var s in block.statements) {
+        if (s is Ir.ReturnStmt) {
+          var ret = (Ir.ReturnStmt) s;
+
+          if (ret.value != null && !(ret.value is Ir.LiteralExpr && ((Ir.LiteralExpr) ret.value).raw_value == "null")) {
+            return true;
+          }
+        }
+        else if (s is Ir.IfStmt) {
+          var ifs = (Ir.IfStmt) s;
+
+          if (block_has_value_return(ifs.then_block) || block_has_value_return(ifs.else_block)) {
+            return true;
+          }
+        }
+        else if (s is Ir.CaseStmt) {
+          var cs = (Ir.CaseStmt) s;
+
+          foreach (var br in cs.branches) {
+            if (block_has_value_return(br.body))  return true;
+          }
+
+          if (block_has_value_return(cs.else_block))  return true;
+        }
+        else if (s is Ir.BeginRescueStmt) {
+          var br = (Ir.BeginRescueStmt) s;
+
+          if (block_has_value_return(br.try_block))  return true;
+
+          foreach (var rc in br.rescues) {
+            if (block_has_value_return(rc.body))  return true;
+          }
+        }
+      }
+      return false;
+    }
+
+  }
+}

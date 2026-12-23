@@ -1,0 +1,25 @@
+# Build & temporary artifacts
+build/
+*.o
+*.so
+*.typelib
+*.gir
+*.deps
+*.c
+
+# Generated stdlib headers/vapis (rebuilt by `rake stdlib`)
+stdlib/*.vapi
+stdlib/*.rbs
+stdlib/r2v_*.h
+stdlib/*.rb.vala
+
+# Compiled sample & test binaries
+samples/*
+!samples/*.rb
+test/**/*
+!test/**/*.rb
+!test/**/
+
+# Logs & editor files
+*.log
+.DS_Store

@@ -1,0 +1,202 @@
+namespace RubyRuntime {
+
+  public class RbValue {
+    private enum Tag { NIL, INT, FLOAT, BOOL, STRING, OBJECT }
+    private Tag _tag = Tag.NIL;
+    private int64 _i;
+    private double _f;
+    private bool _b;
+    private string? _s;
+    private Object? _obj;
+
+    public RbValue () {
+      _tag = Tag.NIL;
+    }
+
+    public RbValue.from_int (int64 v) {
+      _tag = Tag.INT; _i = v;
+    }
+
+    public RbValue.from_float (double v) {
+      _tag = Tag.FLOAT; _f = v;
+    }
+
+    public RbValue.from_bool (bool v) {
+      _tag = Tag.BOOL; _b = v;
+    }
+
+    public RbValue.from_string (string v) {
+      _tag = Tag.STRING; _s = v;
+    }
+
+    public RbValue.from_object (Object? v) {
+      if (v == null) {
+        _tag = Tag.NIL;
+      } else {
+        _tag = Tag.OBJECT;
+        _obj = v;
+      }
+    }
+
+    public bool is_nil () {
+      return _tag == Tag.NIL || (_tag == Tag.OBJECT && _obj == null);
+    }
+
+    public bool is_int () {
+      return _tag == Tag.INT;
+    }
+
+    public bool is_float () {
+      return _tag == Tag.FLOAT;
+    }
+
+    public bool is_bool () {
+      return _tag == Tag.BOOL;
+    }
+
+    public bool is_string () {
+      return _tag == Tag.STRING;
+    }
+
+    public bool is_object () {
+      return _tag == Tag.OBJECT && _obj != null;
+    }
+
+    public bool to_b () {
+      if (_tag == Tag.NIL) return false;
+      if (_tag == Tag.BOOL) return _b;
+      if (_tag == Tag.OBJECT) return _obj != null;
+      return true;
+    }
+
+    // Ruby truthiness: only null (nil) and false are falsy!
+    public static bool is_truthy (RbValue? val) {
+      if (val == null) return false;
+      return val.to_b ();
+    }
+
+    public Object? as_object () {
+      return _obj;
+    }
+
+
+    // Standard Ruby #to_xxx coercions
+    public int64 to_i () {
+      switch (_tag) {
+      case Tag.INT :    return _i;
+
+      case Tag.FLOAT :  return (int64) _f;
+
+      case Tag.STRING : return int64.parse(_s ?? "0");
+
+      case Tag.BOOL:   return _b ? 1 : 0;
+
+      default:         return 0;
+      }
+    }
+
+    public string to_s () {
+      switch (_tag) {
+      case Tag.INT:    return _i.to_string();
+
+      case Tag.FLOAT:  return _f.to_string();
+
+      case Tag.BOOL:   return _b.to_string();
+
+      case Tag.STRING: return _s ?? "";
+
+      default:         return _obj != null ? _obj.get_type ().name() : "";
+
+      }
+    }
+
+    public string to_string () {
+      return to_s();
+    }
+
+    // Dynamic fallback operator example
+    public owned RbValue add (RbValue? other) {
+      if (other == null) return this;
+
+      if (_tag == Tag.INT && other._tag == Tag.INT)
+        return new RbValue.from_int(_i + other._i);
+
+      if (_tag == Tag.STRING || other._tag == Tag.STRING)
+        return new RbValue.from_string(this.to_s() + other.to_s());
+      return new RbValue.from_float(this.to_f() + other.to_f());
+    }
+
+    public double to_f () {
+      return _tag == Tag.FLOAT ? _f : (double) to_i();
+    }
+    
+       public RbValue @get (RbValue key) {
+      if (_tag == Tag.OBJECT && _obj != null) {
+        if (key.is_int ()) {
+          int idx = (int) key.to_i ();
+          if (_obj is Gee.List) {
+            var raw_list = (Gee.ArrayList<void*>) _obj;
+            var etype = raw_list.element_type;
+            if (idx < 0) idx += raw_list.size;
+            if (idx < 0 || idx >= raw_list.size) return new RbValue ();
+
+            if (etype == typeof (RbValue)) {
+              var list = (Gee.ArrayList<RbValue>) _obj;
+              return list.get (idx) ?? new RbValue ();
+            }
+            if (etype == typeof (int64)) {
+              var list = (Gee.ArrayList<int64?>) _obj;
+              var v = list.get (idx);
+              return v != null ? new RbValue.from_int (v) : new RbValue ();
+            }
+            if (etype == typeof (double)) {
+              var list = (Gee.ArrayList<double?>) _obj;
+              var v = list.get (idx);
+              return v != null ? new RbValue.from_float (v) : new RbValue ();
+            }
+            if (etype == typeof (bool)) {
+              var list = (Gee.ArrayList<bool?>) _obj;
+              var v = list.get (idx);
+              return v != null ? new RbValue.from_bool (v) : new RbValue ();
+            }
+            if (etype == typeof (string)) {
+              var list = (Gee.ArrayList<string>) _obj;
+              var v = list.get (idx);
+              return v != null ? new RbValue.from_string (v) : new RbValue ();
+            }
+            if (etype.is_a (typeof (Object))) {
+              var list = (Gee.ArrayList<Object>) _obj;
+              return new RbValue.from_object (list.get (idx));
+            }
+          }
+        }
+        else if (key.is_string ()) {
+          var k = key.to_s ();
+          if (_obj is Gee.Map) {
+            var raw_map = (Gee.HashMap<string, void*>) _obj;
+            var vtype = raw_map.value_type;
+            if (vtype == typeof (RbValue)) {
+              var map = (Gee.HashMap<string, RbValue>) _obj;
+              return map.has_key (k) ? (map.get (k) ?? new RbValue ()) : new RbValue ();
+            }
+            if (vtype == typeof (string)) {
+              var map = (Gee.HashMap<string, string>) _obj;
+              return map.has_key (k) ? new RbValue.from_string (map.get (k)) : new RbValue ();
+            }
+            if (vtype == typeof (int64)) {
+              var map = (Gee.HashMap<string, int64?>) _obj;
+              if (!map.has_key (k)) return new RbValue ();
+              var v = map.get (k);
+              return v != null ? new RbValue.from_int (v) : new RbValue ();
+            }
+          }
+        }
+      }
+      return new RbValue ();
+    }
+
+
+
+
+  }
+}

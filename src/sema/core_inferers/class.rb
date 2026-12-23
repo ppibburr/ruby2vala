@@ -1,0 +1,141 @@
+# @namespace Ruby2Vala.Sema
+package "src/ast/RbType.vala"
+package "src/ast/IrNodes.vala"
+package "src/sema/SymbolTable.vala"
+package "src/sema/TypeAnalyzer.vala"
+package "src/parser/YardParser.vala"
+package "src/sema/call_inferer.vala"
+
+class ClassAsReceiverCallInferer < CallInferer
+  def initialize
+    self.description = "CallInferer for when Class is as recvr"
+
+    method(:infer).connect { |_, ctx|
+      return if ctx.is_stopped
+
+      call = ctx.call
+
+      # 6. Generic type application: `Gee::HashSet[String]` or `Box[Integer]`
+      vref_recv = Ir::VarRefExpr.as?(call.receiver)
+      if vref_recv != nil && call.method_name == "[]" && call.args.size > 0
+        csym = ctx.analyzer.resolve_class_symbol(vref_recv.name)
+        if csym != nil
+          # @type [Array<String>]
+          gargs = []
+          a_idx = 0
+          while a_idx < call.args.length
+            a = call.args[a_idx]
+            a_vref = Ir::VarRefExpr.as?(a)
+            raw_t = a_vref != nil ? a_vref.name : a.inferred_type.to_vala_type
+            gargs << Ruby2Vala::Parser::YardMeta.parse_type(raw_t).to_generic_arg
+            a_idx += 1
+          end
+
+          gen_type = RbType.new(TypeKind::CLASS, "#{csym.decl.name}<#{gargs.join(", ")}>")
+          ctx.stop(gen_type)
+          return
+        end
+      end
+
+      # 7b. Constructor on generic type application: `Gee::HashSet[String].new(...)`
+      recv_call = Ir::CallExpr.as?(call.receiver)
+      if recv_call != nil && recv_call.method_name == "[]" &&
+         (call.method_name == "new" || call.method_name.start_with?("new_"))
+        recv_t = call.receiver.inferred_type
+        if recv_t.kind == TypeKind::CLASS && recv_t.class_name != nil && recv_t.class_name.include?("<")
+          lt = recv_t.class_name.index("<")
+          base_cls = recv_t.class_name[0, lt]
+          csym = ctx.analyzer.resolve_class_symbol(base_cls)
+          is_named_new = call.method_name.start_with?("new_")
+          name = if call.method_name == "new" && csym != nil && csym.methods.has_key("initialize")
+                   "initialize"
+                 elsif call.method_name == "new" && csym != nil && csym.methods.has_key(".new")
+                   ".new"
+                 elsif is_named_new
+                   call.method_name[4, call.method_name.length - 4]
+                 else
+                   "new"
+                 end
+
+          if csym != nil
+            # @type [RbType?]
+            rt = nil
+            ctx.analyzer.do_resolved(rt, csym, call, nil, is_named_new, name, recv_t.copy, true)
+          end
+          call.inferred_type = recv_t.copy
+          ctx.stop(call.inferred_type)
+          return
+        end
+      end
+
+      # 7. Standard constructor call: `ClassName.new(...)` or `ClassName.new_foo(...)`
+      if vref_recv != nil && (call.method_name == "new" || call.method_name.start_with?("new_"))
+        cls_name = vref_recv.name
+        csym = ctx.analyzer.resolve_class_symbol(cls_name)
+        if csym != nil
+          name = call.method_name
+          mr = false
+
+          if call.method_name == "new"
+            if csym.methods.has_key("initialize")
+              name = "initialize"
+            elsif csym.methods.has_key(".new")
+              name = ".new"
+            end
+          elsif call.method_name.start_with?("new_")
+
+            if csym.is_interface && csym.methods.has_key(call.method_name)
+              name = call.method_name
+            else
+              name = call.method_name[4, call.method_name.length - 4]
+            end
+            mr = true
+          end
+
+          # @type [RbType?]
+          rt = nil
+          if ctx.analyzer.do_resolved(rt, csym, call, nil, mr, name, RbType.new(TypeKind::CLASS, csym.decl.name), true)
+            ctx.stop(rt)
+            return
+          end
+        end
+      end
+      
+           # 8. Static class property & method call: `ClassName.prop` or `ClassName.some_method(...)`
+      if vref_recv != nil
+        cls_name = vref_recv.name
+        csym = ctx.analyzer.resolve_class_symbol(cls_name)
+        if csym != nil
+          is_prop_write = call.method_name.end_with?("=") &&
+                          call.method_name != "==" && call.method_name != "!=" &&
+                          call.method_name != "<=" && call.method_name != ">=" &&
+                          call.method_name != "[]=" && call.args.size == 1
+          prop_lookup = is_prop_write ? call.method_name.replace("=", "") : call.method_name
+
+          prop = ctx.analyzer.resolve_property(cls_name, prop_lookup)
+          if prop != nil && (is_prop_write || call.args.size == 0)
+            call.is_property_access = true
+            if is_prop_write
+              # @type [Ruby2Vala.Ir.Expr]
+              rhs = call.args.get(0)
+              if ctx.analyzer.needs_cast(rhs.inferred_type, prop.rb_type)
+                rhs.cast_to = prop.rb_type
+              end
+            end
+            call.inferred_type = prop.rb_type.copy()
+            ctx.stop(call.inferred_type)
+            return
+          end
+
+          # @type [RbType?]
+          rt = nil
+          if ctx.analyzer.do_resolved(rt, csym, call, nil, true, nil, nil, true)
+            ctx.stop(rt)
+            return
+          end
+        end
+      end
+
+    }
+  end
+end
