@@ -168,7 +168,6 @@ namespace Ruby2Vala.Sema {
           }
         }
 
-        
         foreach (var prop in cls.properties) {
           var backing = "_" + prop.name;
           Ir.FieldDecl? matched_field = null;
@@ -200,11 +199,226 @@ namespace Ruby2Vala.Sema {
       pending_empty_arrays.clear();
 
       analyze_stmt_list(prog.main_stmts, new Scope(null), false);
+
+      // Re-sync methods whose unannotated block delegate return type resolved during main_stmts
+      foreach (var m in prog.top_level_methods) {
+        if (!m.is_external && m.block_param_name != null) {
+          current_class = null;
+          analyze_method(m);
+        }
+      }
+      foreach (var cls in prog.classes) {
+        if (cls.is_external) continue;
+        current_class = symtab.classes[cls.name];
+        foreach (var m in cls.methods) {
+          if (!m.is_external && m.block_param_name != null) analyze_method(m);
+        }
+        current_class = null;
+      }
+
+      analyze_stmt_list(prog.main_stmts, new Scope(null), false);
+
       // Pass 1.5: Resolve inheritance modifiers (virtual, override, new, static mangling)
+      deduplicate_block_delegates(prog);
       resolve_inheritance_modifiers();
       // Pass 3: Default any remaining UNKNOWN types to RbValue (or void for void methods)
       finalize_unknowns();
     }
+
+    
+    private int pending_block_id = 0;
+
+    internal string canonical_block_delegate_name (Gee.List<RbType> param_types, RbType ret_t) {
+      var sig_parts = new Gee.ArrayList<string> ();
+      foreach (var pt in param_types) {
+        var vtype = pt.to_vala_type();
+        var clean = vtype.replace(".", "_").replace("<", "_").replace(">", "")
+                         .replace("?", "_opt").replace(" ", "").replace(",", "_");
+        sig_parts.add(clean);
+      }
+      var ret_clean = ret_t.to_vala_type().replace(".", "_").replace("<", "_").replace(">", "")
+                           .replace("?", "_opt").replace(" ", "").replace(",", "_");
+      sig_parts.add(ret_clean);
+      return @"R2VBlock_$(string.joinv ("_", sig_parts.to_array ()))";
+    }
+
+    internal void refine_block_delegate_from_call (Ir.MethodDecl del_decl, Gee.List<Ir.Expr> call_args, bool is_stmt, RbType? expected_ret = null) {
+      if (del_decl.return_explicit) return;
+
+      // 1. Infer / widen delegate parameter types from `block.call(a, b)` or `yield(a, b)`
+      for (int i = 0; i < call_args.size; i++) {
+        var arg_t = call_args.get(i).inferred_type;
+        if (arg_t == null || arg_t.kind == TypeKind.UNKNOWN) continue;
+
+        if (i >= del_decl.params.size) {
+          var dp = new Ir.ParamDecl();
+          dp.name = @"a$i";
+          dp.rb_type = arg_t.copy();
+          dp.is_explicit = true;
+          del_decl.params.add(dp);
+        } else {
+          del_decl.params.get(i).rb_type = RbType.unify(del_decl.params.get(i).rb_type, arg_t);
+        }
+      }
+
+      // 2. Infer / widen delegate return type from expression vs statement usage
+      if (expected_ret != null && expected_ret.kind != TypeKind.UNKNOWN) {
+        del_decl.return_type = expected_ret.copy();
+      } else if (!is_stmt && del_decl.return_type.kind == TypeKind.VOID) {
+        // Leave as UNKNOWN during Pass 2/2.5 so caller blocks (`foo { next [] }`) can narrow it;
+        // `deduplicate_block_delegates` promotes any remaining UNKNOWN return type to `RbValue`.
+        del_decl.return_type = RbType.unknown();
+      }
+    }
+
+
+    private void deduplicate_block_delegates (Ir.Program program) {
+      var canonical_map = new Gee.HashMap<string, Ir.MethodDecl> ();
+      var rename_map = new Gee.HashMap<string, string> ();
+
+      var kept_top = new Gee.ArrayList<Ir.MethodDecl> ();
+      foreach (var gm in program.top_level_methods) {
+      if (!gm.is_delegate || gm.delegate_type_name == null || !gm.delegate_type_name.has_prefix("R2VBlock__pending_")) {
+        if (gm.is_delegate && gm.delegate_type_name != null) {
+          canonical_map[gm.delegate_type_name] = gm;
+        }
+        kept_top.add(gm);
+        continue;
+      }
+
+
+        // Default any still-UNKNOWN delegate params to RbValue
+        var ptypes = new Gee.ArrayList<RbType> ();
+        foreach (var dp in gm.params) {
+          if (dp.rb_type.kind == TypeKind.UNKNOWN) dp.rb_type = RbType.dyn();
+          ptypes.add(dp.rb_type);
+        }
+        /*if (gm.return_type.kind == TypeKind.UNKNOWN) {
+          gm.return_type = new RbType(TypeKind.VOID);
+        }*/
+        if (gm.return_type.kind == TypeKind.UNKNOWN) {
+          gm.return_type = RbType.dyn();
+        }
+
+        var old_name = gm.delegate_type_name;
+        var canon = canonical_block_delegate_name(ptypes, gm.return_type);
+
+        if (canonical_map.has_key(canon)) {
+          rename_map[old_name] = canon;
+          symtab.delegates.unset(old_name);
+        } else {
+          gm.name = canon;
+          gm.delegate_type_name = canon;
+          canonical_map[canon] = gm;
+          rename_map[old_name] = canon;
+          symtab.delegates.unset(old_name);
+          symtab.delegates[canon] = gm;
+          if (gm.namespace_name != null && gm.namespace_name.length > 0) {
+            symtab.delegates[@"$(gm.namespace_name).$canon"] = gm;
+          }
+          kept_top.add(gm);
+        }
+      }
+      program.top_level_methods = kept_top;
+
+      // Update any method `&block` parameter referencing a renamed pending delegate
+      foreach (var gm in program.top_level_methods) {
+        foreach (var p in gm.params) {
+          if (p.rb_type.kind == TypeKind.DELEGATE && p.rb_type.class_name != null &&
+              rename_map.has_key(p.rb_type.class_name)) {
+            p.rb_type.class_name = rename_map[p.rb_type.class_name];
+          }
+        }
+      }
+      foreach (var cls in program.classes) {
+        if (cls.is_external) continue;
+        foreach (var m in cls.methods) {
+          foreach (var p in m.params) {
+            if (p.rb_type.kind == TypeKind.DELEGATE && p.rb_type.class_name != null &&
+                rename_map.has_key(p.rb_type.class_name)) {
+              p.rb_type.class_name = rename_map[p.rb_type.class_name];
+            }
+          }
+        }
+      }
+    }
+    
+
+    private void synthesize_block_delegate (Ir.MethodDecl m, Ir.Program program, string? ns = null) {
+      if (m.is_external || m.is_delegate || m.block_param_name == null) return;
+
+      Ir.ParamDecl? bp = null;
+      foreach (var p in m.params) {
+        if (p.name == m.block_param_name) {
+          bp = p;
+          break;
+        }
+      }
+      if (bp == null) return;
+
+      // Skip if user already specified an explicit delegate type (e.g. `# @param &block [FileBlockHandler?]`)
+      if (bp.rb_type.kind == TypeKind.DELEGATE ||
+          (bp.rb_type.kind == TypeKind.CLASS && bp.rb_type.class_name != null)) {
+        return;
+      }
+
+      bool has_explicit_yield = (m.yield_params.size > 0 || m.yield_return_type != null);
+
+      var ret_t = qualify_rb_type((m.yield_return_type != null && m.yield_return_type.kind != TypeKind.UNKNOWN)
+                                  ? m.yield_return_type
+                                  : new RbType(TypeKind.VOID));
+
+      var sig_parts = new Gee.ArrayList<string> ();
+      for (int i = 0; i < m.yield_params.size; i++) {
+        var yp = qualify_rb_type(m.yield_params.get(i));
+        m.yield_params.set(i, yp);
+        var vtype = yp.to_vala_type();
+        var clean = vtype.replace(".", "_").replace("<", "_").replace(">", "")
+                         .replace("?", "_opt").replace(" ", "").replace(",", "_");
+        sig_parts.add(clean);
+      }
+      var ret_clean = ret_t.to_vala_type().replace(".", "_").replace("<", "_").replace(">", "")
+                           .replace("?", "_opt").replace(" ", "").replace(",", "_");
+      sig_parts.add(ret_clean);
+
+      string del_name = has_explicit_yield
+                        ? @"R2VBlock_$(string.joinv ("_", sig_parts.to_array ()))"
+                        : @"R2VBlock__pending_$(pending_block_id++)";
+
+      if (!symtab.delegates.has_key(del_name)) {
+        var del_decl = new Ir.MethodDecl();
+        del_decl.name = del_name;
+        del_decl.namespace_name = m.namespace_name ?? ns;
+        del_decl.is_delegate = true;
+        del_decl.delegate_type_name = del_name;
+        del_decl.return_explicit = has_explicit_yield;
+        del_decl.return_type = ret_t;
+        del_decl.can_throw = !has_explicit_yield;
+
+
+        for (int i = 0; i < m.yield_params.size; i++) {
+          var dp = new Ir.ParamDecl();
+          dp.name = @"a$i";
+          dp.rb_type = m.yield_params.get(i);
+          dp.is_explicit = true;
+          del_decl.params.add(dp);
+        }
+
+        symtab.delegates[del_name] = del_decl;
+        if (del_decl.namespace_name != null && del_decl.namespace_name.length > 0) {
+          symtab.delegates[@"$(del_decl.namespace_name).$del_name"] = del_decl;
+        }
+        program.top_level_methods.add(del_decl);
+      }
+
+      bp.rb_type = new RbType(TypeKind.DELEGATE, del_name);
+      bp.rb_type.is_nullable = true;
+      bp.is_explicit = true;
+      if (bp.default_value == null) {
+        bp.default_value = new Ir.LiteralExpr(new RbType(TypeKind.NIL), "null");
+      }
+    }
+
 
 
     private void resolve_inheritance_modifiers () {
@@ -345,6 +559,37 @@ namespace Ruby2Vala.Sema {
       }
       return true;
     }
+    
+    private void propagate_expected_type (Ir.Expr? expr, RbType? expected_t) {
+      if (expr == null || expected_t == null ||
+          expected_t.kind == TypeKind.UNKNOWN || expected_t.kind == TypeKind.DYNAMIC) {
+        return;
+      }
+
+      if (expr is Ir.ArrayExpr) {
+        var arr = (Ir.ArrayExpr) expr;
+        if (arr.elements.size == 0 && expected_t.kind == TypeKind.ARRAY && expected_t.type_args.size > 0) {
+          arr.inferred_type = expected_t.copy();
+        }
+        return;
+      }
+
+      if (expr is Ir.HashExpr) {
+        var h = (Ir.HashExpr) expr;
+        if (h.entries.size == 0 && expected_t.kind == TypeKind.HASH && expected_t.type_args.size >= 2) {
+          h.inferred_type = expected_t.copy();
+        }
+        return;
+      }
+
+      if (expr is Ir.TernaryExpr) {
+        var tern = (Ir.TernaryExpr) expr;
+        propagate_expected_type(tern.true_expr, expected_t);
+        propagate_expected_type(tern.false_expr, expected_t);
+        tern.inferred_type = RbType.unify(tern.true_expr.inferred_type, tern.false_expr.inferred_type);
+      }
+    }
+
     
     private Ir.StructInitExpr? try_lower_struct_literal (Ir.Expr val_expr, RbType? expected_t) {
       if (expected_t == null || expected_t.kind != TypeKind.CLASS || expected_t.class_name == null) {
@@ -607,6 +852,18 @@ vapi_pass_started = true;
         }
       }
 
+      // synthetic delegate / blocks
+      foreach (var gm in program.top_level_methods) {
+        synthesize_block_delegate(gm, program, gm.namespace_name);
+      }
+      foreach (var cls in program.classes) {
+        if (cls.is_external) continue;
+        foreach (var m in cls.methods) {
+          synthesize_block_delegate(m, program, cls.namespace_name);
+        }
+      }
+
+
       
    // 5. Overlay companion `.rbs` header files for uncompiled `.rb` source files
    foreach (var rb_path in program.loaded_files) {
@@ -779,6 +1036,27 @@ vapi_pass_started = true;
           m.return_type = new RbType(TypeKind.VOID);
         }
         else {
+          var combined = collected_return_type;
+
+          if (m.body.evaluated_type.kind != TypeKind.VOID && m.body.evaluated_type.kind != TypeKind.UNKNOWN) {
+            combined = RbType.unify(combined, m.body.evaluated_type);
+          }
+          if (combined.kind != TypeKind.UNKNOWN) {
+            m.return_type = combined;
+          }
+
+          if (m.return_type.kind == TypeKind.NIL) {
+            m.return_type = new RbType(TypeKind.VOID);
+          }
+        }
+      }
+
+
+      if (!m.is_constructor && !m.return_explicit && m.return_type.kind != TypeKind.VOID) {
+        if (is_setter_method && collected_return_type.kind == TypeKind.UNKNOWN) {
+          m.return_type = new RbType(TypeKind.VOID);
+        }
+        else {
           // Start with explicit `return` types; only unify `body.evaluated_type` when it's an actual value (not VOID from ReturnStmt)
           var combined = collected_return_type;
 
@@ -943,6 +1221,11 @@ vapi_pass_started = true;
           }
           block.evaluated_type = acc;
         }
+        else if (last is Ir.NextStmt) {
+          var nxt = (Ir.NextStmt) last;
+          block.evaluated_type = (nxt.value != null) ? nxt.value.inferred_type : new RbType(TypeKind.NIL);
+        }
+
         else {
           block.evaluated_type = new RbType(TypeKind.VOID);
         }
@@ -984,7 +1267,7 @@ vapi_pass_started = true;
       sync_lambda_block_returns(lam.body, lam.return_type, expected_ret, true);
     }
 
-    private void sync_lambda_block_returns (Ir.Block block, RbType inferred_ret, RbType? expected_ret, bool is_tail_block) {
+       private void sync_lambda_block_returns (Ir.Block block, RbType inferred_ret, RbType? expected_ret, bool is_tail_block) {
       var stmts = block.statements;
 
       if (stmts.size == 0) return;
@@ -1001,6 +1284,7 @@ vapi_pass_started = true;
           var ret = (Ir.ReturnStmt) stmt;
 
           if (ret.value != null) {
+            ret.value.cast_to = null;
             if (target_ret.kind != TypeKind.VOID && target_ret.kind != TypeKind.UNKNOWN &&
                 needs_cast(ret.value.inferred_type, target_ret)) {
               ret.value.cast_to = target_ret;
@@ -1034,8 +1318,21 @@ vapi_pass_started = true;
             sync_lambda_block_returns(cs.else_block, inferred_ret, expected_ret, is_last);
           }
         }
+        else if (stmt is Ir.NextStmt) {
+          var nxt = (Ir.NextStmt) stmt;
+          if (nxt.value != null) {
+            nxt.value.cast_to = null;
+            if (target_ret.kind != TypeKind.VOID && target_ret.kind != TypeKind.UNKNOWN) {
+              propagate_expected_type(nxt.value, target_ret);
+              if (needs_cast(nxt.value.inferred_type, target_ret)) {
+                nxt.value.cast_to = target_ret;
+              }
+            }
+          }
+        }
         else if (is_last && stmt is Ir.ExprStmt) {
           var estmt = (Ir.ExprStmt) stmt;
+          estmt.expr.cast_to = null;
           bool is_void_target = (expected_ret != null && expected_ret.kind == TypeKind.VOID);
           bool should_return = (!is_void_target &&
                                 inferred_ret.kind != TypeKind.VOID &&
@@ -1044,7 +1341,6 @@ vapi_pass_started = true;
                                 estmt.expr.inferred_type.kind != TypeKind.VOID);
           estmt.is_implicit_return = should_return;
 
-
           if (should_return && target_ret.kind != TypeKind.VOID && target_ret.kind != TypeKind.UNKNOWN &&
               needs_cast(estmt.expr.inferred_type, target_ret)) {
             estmt.expr.cast_to = target_ret;
@@ -1052,6 +1348,7 @@ vapi_pass_started = true;
         }
       }
     }
+
 
     internal static bool is_c_scalar_class (RbType t) {
       if (t.kind != TypeKind.CLASS || t.class_name == null) return false;
@@ -1128,6 +1425,8 @@ vapi_pass_started = true;
         }
         else if (stmt is Ir.IfStmt) {
           var ifs = (Ir.IfStmt) stmt;
+
+
           infer_expr(ifs.condition, scope);
           analyze_block(ifs.then_block, new Scope(scope), is_tail);
 
@@ -1184,26 +1483,34 @@ vapi_pass_started = true;
         }
         else if (stmt is Ir.ExprStmt) {
           var estmt = (Ir.ExprStmt) stmt;
+          if (estmt.expr is Ir.CallExpr && !is_tail) {
+            ((Ir.CallExpr) estmt.expr).is_statement = true;
+          }
           infer_expr(estmt.expr, scope);
 
           if (is_tail && estmt.expr.inferred_type.kind != TypeKind.VOID) {
             estmt.is_implicit_return = true;
           }
         }
-        else if (stmt is Ir.ReturnStmt) {
-          var ret = (Ir.ReturnStmt) stmt;
+         else if (stmt is Ir.ReturnStmt) {
+           var ret = (Ir.ReturnStmt) stmt;
 
-          if (ret.value != null) {
-            var rt = infer_expr(ret.value, scope);
+           if (ret.value != null) {
+             var rt = infer_expr(ret.value, scope);
+             if (current_method != null && current_method.return_type.kind != TypeKind.UNKNOWN) {
+               propagate_expected_type(ret.value, current_method.return_type);
+               rt = ret.value.inferred_type;
+             }
 
-            if (collected_return_type != null) {
-              collected_return_type = RbType.unify(collected_return_type, rt);
-            }
-          }
-          else if (collected_return_type != null) {
-            collected_return_type = RbType.unify(collected_return_type, new RbType(TypeKind.NIL));
-          }
-        }
+             if (collected_return_type != null) {
+               collected_return_type = RbType.unify(collected_return_type, rt);
+             }
+           }
+           else if (collected_return_type != null) {
+             collected_return_type = RbType.unify(collected_return_type, new RbType(TypeKind.NIL));
+           }
+         }
+
         else if (stmt is Ir.NextStmt) {
           var nxt = (Ir.NextStmt) stmt;
 
@@ -1212,6 +1519,8 @@ vapi_pass_started = true;
 
             // If inside a `.map` / `.select` block, unify `next val` into the block's evaluated_type
             if (current_block_yield_type != null) {
+              propagate_expected_type(nxt.value, current_block_yield_type);
+              vt = nxt.value.inferred_type;
               current_block_yield_type = RbType.unify(current_block_yield_type, vt);
             }
           }
@@ -1223,10 +1532,13 @@ vapi_pass_started = true;
             var vt = infer_expr(brk.value, scope);
 
             if (current_loop_break_type != null) {
+              propagate_expected_type(brk.value, current_loop_break_type);
+              vt = brk.value.inferred_type;
               current_loop_break_type = RbType.unify(current_loop_break_type, vt);
             }
           }
         }
+
 
       }
 
@@ -1235,6 +1547,31 @@ vapi_pass_started = true;
     
     private void analyze_assign (Ir.AssignStmt assign, Scope scope) {
       var val_type = infer_expr(assign.value, scope);
+      if (assign.explicit_type != null) {
+        if (assign.value is Ir.CallExpr) {
+          var c = (Ir.CallExpr) assign.value;
+          if (c.method_name == "call" && c.receiver != null &&
+              c.receiver.inferred_type.kind == TypeKind.DELEGATE &&
+              c.receiver.inferred_type.class_name != null &&
+              symtab.delegates.has_key(c.receiver.inferred_type.class_name)) {
+            var del_decl = symtab.delegates[c.receiver.inferred_type.class_name];
+            refine_block_delegate_from_call(del_decl, c.args, false, assign.explicit_type);
+            c.inferred_type = assign.explicit_type.copy();
+            val_type = c.inferred_type;
+          }
+        }
+        else if (assign.value is Ir.YieldExpr && current_method != null && current_method.block_param_name != null) {
+          var y = (Ir.YieldExpr) assign.value;
+          var btype = scope.lookup_local(current_method.block_param_name);
+          if (btype != null && btype.class_name != null && symtab.delegates.has_key(btype.class_name)) {
+            var del_decl = symtab.delegates[btype.class_name];
+            refine_block_delegate_from_call(del_decl, y.args, false, assign.explicit_type);
+            y.inferred_type = assign.explicit_type.copy();
+            val_type = y.inferred_type;
+          }
+        }
+      }
+
 
       if (assign.explicit_type != null && assign.value is Ir.CallExpr) {
         var c = (Ir.CallExpr) assign.value;
@@ -1673,20 +2010,71 @@ vapi_pass_started = true;
           }
         }
 
+        if (mref.resolved_method != null && !mref.resolved_method.is_signal) {
+          var target_m = mref.resolved_method;
+          var ptypes = new Gee.ArrayList<RbType> ();
+          foreach (var p in target_m.params) {
+            ptypes.add(qualify_rb_type(p.rb_type));
+          }
+          var ret_t = qualify_rb_type(target_m.return_type.kind != TypeKind.UNKNOWN
+                                      ? target_m.return_type
+                                      : new RbType(TypeKind.VOID));
+          var del_name = canonical_block_delegate_name(ptypes, ret_t);
+
+          if (!symtab.delegates.has_key(del_name) && current_program != null) {
+            var del_decl = new Ir.MethodDecl();
+            del_decl.name = del_name;
+            del_decl.is_delegate = true;
+            del_decl.delegate_type_name = del_name;
+            del_decl.return_explicit = true;
+            del_decl.return_type = ret_t;
+            del_decl.can_throw = target_m.can_throw;
+
+            for (int i = 0; i < ptypes.size; i++) {
+              var dp = new Ir.ParamDecl();
+              dp.name = @"a$i";
+              dp.rb_type = ptypes.get(i);
+              dp.is_explicit = true;
+              del_decl.params.add(dp);
+            }
+
+            symtab.delegates[del_name] = del_decl;
+            current_program.top_level_methods.add(del_decl);
+          }
+
+          mref.inferred_type = new RbType(TypeKind.DELEGATE, del_name);
+          return mref.inferred_type;
+        }
 
         mref.inferred_type = new RbType(TypeKind.DELEGATE, mref.method_name);
         return mref.inferred_type;
       }
 
 
-      if (expr is Ir.TernaryExpr) {
-        var tern = (Ir.TernaryExpr) expr;
-        infer_expr(tern.cond, scope);
-        var tt = infer_expr(tern.true_expr, scope);
-        var ft = infer_expr(tern.false_expr, scope);
-        tern.inferred_type = RbType.unify(tt, ft);
-        return tern.inferred_type;
-      }
+
+ if (expr is Ir.TernaryExpr) {
+   var tern = (Ir.TernaryExpr) expr;
+   infer_expr(tern.cond, scope);
+   var tt = infer_expr(tern.true_expr, scope);
+   var ft = infer_expr(tern.false_expr, scope);
+   propagate_expected_type(tern.false_expr, tt);
+   propagate_expected_type(tern.true_expr, ft);
+   tern.inferred_type = RbType.unify(tern.true_expr.inferred_type, tern.false_expr.inferred_type);
+   if (tern.inferred_type.is_nullable &&
+       (tern.inferred_type.kind == TypeKind.INT ||
+        tern.inferred_type.kind == TypeKind.FLOAT ||
+        tern.inferred_type.kind == TypeKind.BOOL)) {
+     if (tern.true_expr.inferred_type.kind != TypeKind.NIL && !tern.true_expr.inferred_type.is_nullable) {
+       tern.true_expr.cast_to = tern.inferred_type.copy();
+     }
+     if (tern.false_expr.inferred_type.kind != TypeKind.NIL && !tern.false_expr.inferred_type.is_nullable) {
+       tern.false_expr.cast_to = tern.inferred_type.copy();
+     }
+   }
+   return tern.inferred_type;
+ }
+
+
 
       if (expr is Ir.LambdaExpr) {
         var lam = (Ir.LambdaExpr) expr;
@@ -1704,6 +2092,11 @@ vapi_pass_started = true;
       if (expr is Ir.YieldExpr) {
         var y = (Ir.YieldExpr) expr;
 
+        if (rescue_depth == 0 && current_method != null) {
+          current_method.can_throw = true;
+        }
+
+
         foreach (var arg in y.args) {
           infer_expr(arg, scope);
         }
@@ -1713,6 +2106,9 @@ vapi_pass_started = true;
 
           if (btype != null && btype.class_name != null && symtab.delegates.has_key(btype.class_name)) {
             var del_decl = symtab.delegates[btype.class_name];
+            bool is_stmt_yield = false; // or pass `is_statement` on `Ir.YieldExpr` from `ExprStmt`!
+            refine_block_delegate_from_call(del_decl, y.args, is_stmt_yield);
+
             propagate_call_args_list(y.args, del_decl);
             y.inferred_type = del_decl.return_type;
             return y.inferred_type;
@@ -1845,8 +2241,7 @@ vapi_pass_started = true;
         return htype;
       }
 
-
-      if (expr is Ir.BinaryExpr) {
+    if (expr is Ir.BinaryExpr) {
          var bin = (Ir.BinaryExpr) expr;
          var lt = infer_expr(bin.left, scope);
          var rt = infer_expr(bin.right, scope);
@@ -1856,6 +2251,7 @@ vapi_pass_started = true;
          var enum_l = try_coerce_enum_symbol(bin.left, rt);
          if (enum_l != null) { bin.left = enum_l; lt = enum_l.inferred_type; }
 
+
      if (bin.op == "&&") {
        if (lt.kind == TypeKind.BOOL && rt.kind == TypeKind.BOOL) {
          bin.inferred_type = RbType.bool();
@@ -1863,12 +2259,16 @@ vapi_pass_started = true;
          bin.inferred_type = RbType.bool();
        } else {
          bin.inferred_type = rt.as_nullable();
+         if (needs_cast(rt, bin.inferred_type)) bin.right.cast_to = bin.inferred_type;
        }
        return bin.inferred_type;
      }
 
      if (bin.op == "||") {
+       bin.left.cast_to = null;
+       bin.right.cast_to = null;
        if (lt.kind == TypeKind.BOOL && rt.kind == TypeKind.BOOL) {
+
          bin.inferred_type = RbType.bool();
        } else {
          var unified = RbType.unify(lt, rt);
@@ -1876,9 +2276,12 @@ vapi_pass_started = true;
            unified.is_nullable = false;
          }
          bin.inferred_type = unified;
+         if (needs_cast(lt, bin.inferred_type)) bin.left.cast_to = bin.inferred_type;
+         if (needs_cast(rt, bin.inferred_type)) bin.right.cast_to = bin.inferred_type;
        }
        return bin.inferred_type;
      }
+
      
              // Numeric promotion when one operand is Float/double (`GLib.TimeSpan / 1000000.0` -> `Float`)
         if (bin.op == "+" || bin.op == "-" || bin.op == "*" || bin.op == "/") {
@@ -1890,7 +2293,11 @@ vapi_pass_started = true;
           }
         }
 
-     
+           if (bin.op == "%" && lt.kind == TypeKind.STRING) {
+        bin.inferred_type = RbType.string();
+        return bin.inferred_type;
+      }
+
              // Class operator overloading (`+`, `-`, `*`, `/`, `%`, `<<`, `>>`, `<`, `<=`, `>`, `>=`, `<=>`)
         if (lt.kind == TypeKind.CLASS && lt.class_name != null) {
           var op_fn = operator_method_name(bin.op);
@@ -2119,8 +2526,20 @@ vapi_pass_started = true;
       return enum_ref;
     }
 
+    internal RbType qualify_rb_type (RbType t) {
+      if (t.kind == TypeKind.CLASS && t.class_name != null && !t.class_name.contains(".")) {
+        var csym = resolve_class_symbol(t.class_name);
+        if (csym != null && csym.decl.namespace_name != null && csym.decl.namespace_name.length > 0) {
+          var copy = t.copy();
+          copy.class_name = @"$(csym.decl.namespace_name).$(csym.decl.name)";
+          return copy;
+        }
+      }
+      return t;
+    }
 
-    private void propagate_call_args_list (Gee.List<Ir.Expr> args, Ir.MethodDecl target) {
+
+    internal void propagate_call_args_list (Gee.List<Ir.Expr> args, Ir.MethodDecl target) {
       // Separate positional args from keyword/assoc-splat args
       var pos_args = new Gee.ArrayList<Ir.Expr> ();
       var kw_args = new Gee.ArrayList<Ir.Expr> ();
@@ -2147,6 +2566,43 @@ vapi_pass_started = true;
           first_kw_param_idx = j;
         }
       }
+      
+      // 0. If trailing positional arg is a LambdaExpr for `&block` and preceding optional params were omitted,
+      // insert their default values so the lambda lands in the `&block` parameter slot (e.g. `sio.each_line { |ln| ... }`)
+      if (pos_args.size > 0 && pos_args.get(pos_args.size - 1) is Ir.LambdaExpr && target.block_param_name != null) {
+        int block_idx = -1;
+        for (int j = 0; j < target.params.size; j++) {
+          if (target.params[j].name == target.block_param_name) {
+            block_idx = j;
+            break;
+          }
+        }
+        int lam_pos_idx = pos_args.size - 1;
+        if (block_idx > lam_pos_idx) {
+          var lam_expr = pos_args.get(lam_pos_idx);
+          int orig_lam_idx = args.index_of(lam_expr);
+          for (int k = lam_pos_idx; k < block_idx; k++) {
+            var opt_p = target.params.get(k);
+            Ir.Expr? fill_expr = opt_p.default_value;
+            if (fill_expr == null) {
+              var pt = opt_p.rb_type;
+              if (pt.kind == TypeKind.INT || pt.kind == TypeKind.FLOAT) {
+                fill_expr = new Ir.LiteralExpr(pt.copy(), "0");
+              } else if (pt.kind == TypeKind.BOOL) {
+                fill_expr = new Ir.LiteralExpr(pt.copy(), "false");
+              } else {
+                fill_expr = new Ir.LiteralExpr(new RbType(TypeKind.NIL), "null");
+              }
+            }
+            pos_args.insert(k, fill_expr);
+            if (orig_lam_idx >= 0) {
+              args.insert(orig_lam_idx++, fill_expr);
+            }
+          }
+        }
+      }
+
+
 
       // 1. Fixed positional parameters
       int fixed_limit = (rest_idx != -1) ? rest_idx : first_kw_param_idx;
@@ -2160,6 +2616,7 @@ vapi_pass_started = true;
         var param = target.params.get(i);
         arg.pass_direction = param.direction;
         arg.expected_param_type = param.rb_type;
+        propagate_expected_type(arg, param.rb_type);
 
         var arg_struct_init = try_lower_struct_literal(arg, param.rb_type);
         if (arg_struct_init != null) {
@@ -2194,12 +2651,19 @@ vapi_pass_started = true;
           lam.inferred_type = param.rb_type;
           var outer = (lam.captured_scope as Scope) ?? new Scope();
           analyze_lambda_body(lam, outer);
+          if (!del_decl.return_explicit) {
+            del_decl.return_type = (del_decl.return_type.kind == TypeKind.VOID || del_decl.return_type.kind == TypeKind.DYNAMIC)
+                                   ? lam.return_type.copy()
+                                   : RbType.unify(del_decl.return_type, lam.return_type);
+            sync_lambda_tail_return(lam);
+          }
+
           continue;
         }
 
 
 
-               if (param.direction == Ir.ParamDirection.OUT && arg is Ir.LiteralExpr && arg.inferred_type.kind == TypeKind.NIL) {
+        if (param.direction == Ir.ParamDirection.OUT && arg is Ir.LiteralExpr && arg.inferred_type.kind == TypeKind.NIL) {
           continue;
         }
 

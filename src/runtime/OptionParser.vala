@@ -53,7 +53,7 @@ namespace RubyRuntime {
         protected Gee.ArrayList<OptionSpec> _specs;
         protected Gee.ArrayList<string> _separators;
 
-        public OptionParser (OptionBuilder? block = null) {
+        public OptionParser (OptionBuilder? block = null) throws GLib.Error {
             this.banner = ("Usage: " + (RubyRuntime._program_ ?? "nil") + " [options]");
             var _arr_0 = new Gee.ArrayList<OptionSpec> ();
             this._specs = _arr_0;
@@ -64,6 +64,7 @@ namespace RubyRuntime {
                 Process.exit (0);
             });
             if ((block != null)) {
+                if (block == null) { throw new RubyError.RUNTIME ("no block given (yield)"); }
                 block (this);
             }
         }

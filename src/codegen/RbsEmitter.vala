@@ -54,8 +54,9 @@ namespace Ruby2Vala.Codegen {
       }
       case TypeKind.CLASS:
       case TypeKind.DELEGATE:
-        base_str = (t.class_name != null) ? t.class_name.replace(".", "::") : "untyped";
-        break;
+        var dname = (t.class_name ?? "untyped").replace(".", "::");
+        return t.is_nullable ? @"$dname?" : dname;
+
       default:
         base_str = "untyped";
         break;

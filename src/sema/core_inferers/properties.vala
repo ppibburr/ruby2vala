@@ -173,6 +173,7 @@ namespace Ruby2Vala.Sema {
         var recv_type = ctx.recv_type;
         var call = ctx.call;
         var current_class = analyzer.current_class;
+     
       if (recv_type != null &&
           (recv_type.kind == TypeKind.DYNAMIC ||
            recv_type.class_name == "RbValue" ||
@@ -302,8 +303,14 @@ namespace Ruby2Vala.Sema {
           }
         }
 
+      // block_given?
+      if (call.receiver == null && call.method_name == "block_given?" && call.args.size == 0) {
+        call.inferred_type = RbType.bool();
+        ctx.stop(RbType.bool());
+        return;
+      }
 
-        
+
         // 3. Universal #to_xxx coercions & .to_json
         if (call.method_name == "to_s") {
           call.inferred_type = RbType.string();            ctx.stop(call.inferred_type); return;
@@ -330,65 +337,6 @@ namespace Ruby2Vala.Sema {
           return;
         }
 
-
-        // String range slicing: `str[a..b]` and `str[a...b]`
-        if (recv_type != null && recv_type.kind == TypeKind.STRING &&
-            call.method_name == "[]" && call.args.size == 1) {
-          var arg0 = call.args.get(0);
-          if (arg0 is Ir.RangeExpr || arg0.inferred_type.kind == TypeKind.RANGE) {
-            call.inferred_type = RbType.string();
-            ctx.stop(call.inferred_type);
-            return;
-          }
-        }
-
-        // 4. Built-in String methods (so `n.upcase` inside `.map` infers `string`, not `RbValue`)
-        if (recv_type != null && recv_type.kind == TypeKind.STRING) {
-          if (call.method_name == "[]") {
-            call.inferred_type = RbType.string();
-            ctx.stop(call.inferred_type);
-            return;
-          }
-
-          if (call.method_name == "split") {
-            call.inferred_type = RbType.array_of(RbType.string());
-            ctx.stop(call.inferred_type);
-            return;
-          }
-
-          if (call.method_name == "length" || call.method_name == "size") {
-            ctx.stop(call.inferred_type);
-            return;
-          }
-
-          if (call.method_name == "upcase" || call.method_name == "downcase" ||
-              call.method_name == "strip"  || call.method_name == "chomp" ||
-              call.method_name == "trim") {
-            call.inferred_type = RbType.string();
-            ctx.stop(call.inferred_type);
-            return;
-          }
-
-          if (call.method_name == "include?" || call.method_name == "start_with?" || call.method_name == "end_with?" || call.method_name == "empty?") {
-            call.inferred_type = RbType.bool();
-            ctx.stop(call.inferred_type);
-            return;
-          }
-        }
-
-        if (call.receiver == null && (call.method_name == "sprintf" || call.method_name == "format") && call.args.size >= 1) {
-          call.inferred_type = RbType.string();
-          ctx.stop(call.inferred_type);
-          return;
-        }
-
-        if (recv_type != null && recv_type.kind == TypeKind.STRING && call.method_name == "%" && call.args.size == 1) {
-          call.inferred_type = RbType.string();
-          ctx.stop(call.inferred_type);
-          return;
-        }
-
-
         if (call.method_name == "index") {
           var idx_t = RbType.int64();
           idx_t.is_nullable = true;
@@ -396,9 +344,6 @@ namespace Ruby2Vala.Sema {
           ctx.stop(call.inferred_type);
           return;
         }
-
-
-
 
         if ((call.method_name == "find" || call.method_name == "detect") &&
             call.iterator_block != null && recv_type != null && recv_type.type_args.size > 0) {

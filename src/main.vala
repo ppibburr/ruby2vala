@@ -63,8 +63,8 @@ public class R2V {
 
     public virtual string get_file_stem (string path) {
         var base_name = GLib.Path.get_basename (path);
-        var dot = ((int64) base_name.last_index_of ("."));
-        return ((dot > 0) ? base_name.substring ((long) (0), (long) (dot)) : base_name);
+        int64? dot = ((int64) base_name.last_index_of ("."));
+        return ((dot != null && dot > 0) ? base_name.substring ((long) (0), (long) (dot)) : base_name);
     }
 
 
@@ -82,9 +82,10 @@ public class R2V {
         new Ruby2Vala.Sema.HashCallInferer ();
         new Ruby2Vala.Sema.LastArgLambdaInjectionCallInferer ();
         new Ruby2Vala.Sema.LoopCallInferer ();
-        new Ruby2Vala.Sema.MethodAsReceiverCallInferer ();
+        new Ruby2Vala.MethodLanguageFeature ();
         new Ruby2Vala.Sema.PropertyCallInferer ();
         new Ruby2Vala.Sema.ClassAsReceiverCallInferer ();
+        new Ruby2Vala.Sema.StringCallInferer ();
         new Ruby2Vala.Sema.CoreCallInferer ();
         new Ruby2Vala.Sema.CollectionsCallInferer ();
         Ruby2Vala.Codegen.ValaEmitter.CallEmitter.register_core_emitters ();
@@ -107,7 +108,7 @@ public class R2V {
     }
 
 
-    public virtual void parse_options () {
+    public virtual void parse_options () throws GLib.Error {
         RubyRuntime.OptionParser opts = null;
         opts = new RubyRuntime.OptionParser ((o) => {
               o.banner = "Usage: ruby2vala [options] [emit|build|run|lib|ext|rbs] <file.rb> [options] [-- args...]";
@@ -472,7 +473,7 @@ public class R2V {
     }
 
 
-    public virtual void run () {
+    public virtual void run () throws GLib.Error {
         parse_options ();
         resolve_extensions ();
         Ruby2Vala.Ir.Program program = null;

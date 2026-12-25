@@ -61,6 +61,15 @@ namespace Ruby2Vala.Codegen {
           var args_code = ctx.emitter.emit_call_arg_list(ctx.call);
           return ctx.stop(@"$(ctx.call.resolved_method.emit_name) ($args_code)");
         }
+        
+        // block_given?
+        if (call.receiver == null && call.method_name == "block_given?" && call.args.size == 0) {
+          var bname = (emitter.current_method != null && emitter.current_method.block_param_name != null)
+                      ? emitter.current_method.block_param_name
+                      : null;
+          return ctx.stop(bname != null ? @"($bname != null)" : "false");
+        }
+
 
         return ctx.emitted;
       });
@@ -71,38 +80,8 @@ namespace Ruby2Vala.Codegen {
         var rcode = ctx.rcode;
         var emitter = ctx.emitter;
 
-        // method|Method .arity, .call, .generic_call
-        if (call.receiver is Ir.MethodRefExpr) {
-          var mref = (Ir.MethodRefExpr) call.receiver;
-          if (call.method_name == "[]" && call.args.size == 1) {
-            var detail = emitter.emit_expr(call.args.get(0));
-            return ctx.stop(@"$rcode[$detail]");
-          }
 
-          if (call.method_name == "arity" && call.args.size == 0) {
-            int arity = (mref.resolved_method != null) ? mref.resolved_method.params.size : 0;
-            return ctx.stop(arity.to_string());
-          }
-          if (call.method_name == "call") {
-            return ctx.stop(@"$rcode ($(emitter.emit_call_arg_list (call)))");
-          }
-          if (call.method_name == "generic_call") {
-            int n_gen = (mref.resolved_method != null) ? mref.resolved_method.generic_params.size : 0;
-            n_gen = int.min(n_gen, call.args.size);
-            var gtypes = new Gee.ArrayList<string> ();
-            for (int i = 0; i < n_gen; i++) {
-              var a = call.args.get(i);
-              var raw_t = (a is Ir.VarRefExpr) ? ((Ir.VarRefExpr) a).name : a.inferred_type.to_vala_type();
-              gtypes.add(Ruby2Vala.Parser.YardMeta.parse_type(raw_t).to_generic_arg());
-            }
-            var rest_args = new Gee.ArrayList<string> ();
-            for (int i = n_gen; i < call.args.size; i++) {
-              rest_args.add(emitter.emit_expr(call.args.get(i)));
-            }
-            string t_suffix = gtypes.size > 0 ? @"<$(string.joinv (", ", gtypes.to_array ()))>" : "";
-            return ctx.stop(@"$rcode$t_suffix ($(string.joinv (", ", rest_args.to_array ())))");
-          }
-        }
+
 
         // Constructor on generic type expression: `Gee::HashSet[String].new(...)`
         if (call.receiver is Ir.CallExpr && ((Ir.CallExpr) call.receiver).method_name == "[]") {

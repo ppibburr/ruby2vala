@@ -130,7 +130,7 @@ namespace Ruby2Vala.Codegen {
     internal int temp_counter = 0;
     internal string? current_match_var = null;
     internal int match_counter = 0;
-    private Ir.ClassDecl? current_class = null;
+    internal Ir.ClassDecl? current_class = null;
     private Gee.ArrayList<string> pre_stmts = new Gee.ArrayList<string> ();
     public Sema.SymbolTable symtab {get; construct set;}
     private bool hoist_ctor_super = false;
@@ -293,7 +293,9 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
           param_strs.add(@"$(p.rb_type.to_vala_type ()) $(escape_vala_ident (p.name))");
         }
         string del_name = gm.delegate_type_name ?? gm.name;
-        string del_line = @"public delegate $(gm.return_type.to_vala_type ()) $del_name ($(string.joinv (", ", param_strs.to_array ())));";
+        //string del_line = @"public delegate $(gm.return_type.to_vala_type ()) $del_name ($(string.joinv (", ", param_strs.to_array ())));";
+        string del_throws = gm.can_throw ? " throws GLib.Error" : "";
+        string del_line = @"public delegate $(gm.return_type.to_vala_type ()) $del_name ($(string.joinv (", ", param_strs.to_array ())))$del_throws;";
 
         if (gm.namespace_name != null && gm.namespace_name.length > 0) {
           emit_line(@"namespace $(gm.namespace_name) {");
@@ -1200,6 +1202,11 @@ current_class = null;
 
         emit_line("}");
 
+        if (br.has_retry) {
+          indent_level--;
+          emit_line("}");
+        }
+
         // Restore outer try-return context before emitting `ensure_block`
         active_try_ret_var = prev_try_ret;
         active_try_has_ret_var = prev_try_has_ret;
@@ -1211,11 +1218,6 @@ current_class = null;
           emit_line(@"if ($ensure_err_var != null) {");
           indent_level++;
           emit_line(@"throw $ensure_err_var;");
-          indent_level--;
-          emit_line("}");
-        }
-
-        if (br.has_retry) {
           indent_level--;
           emit_line("}");
         }
@@ -1261,11 +1263,14 @@ current_class = null;
           var target_name = escape_vala_ident(a.target_name);
           if (a.is_first_declaration && !predeclared_self_ref) {
             var decl_type = a.explicit_type != null
-                            ? a.explicit_type.to_vala_type ()
-                            : (a.value.inferred_type.kind == TypeKind.INT ? a.value.inferred_type.to_vala_type () : "var");
+                         ? a.explicit_type.to_vala_type ()
+                         : ((a.value.inferred_type.kind == TypeKind.INT || a.value.inferred_type.kind == TypeKind.DELEGATE)
+                            ? a.value.inferred_type.to_vala_type ()
+                            : "var");
 
             emit_line(@"$decl_type $(target_name) = $val_code;");
           }
+
           else {
             emit_line(@"$(target_name) = $val_code;");
           }
@@ -1493,7 +1498,7 @@ current_class = null;
       var code = emit_expr(expr);
       var t = expr.inferred_type;
 
-      if (t.kind == TypeKind.BOOL) {
+      if (t.kind == TypeKind.BOOL || (t.kind == TypeKind.CLASS && t.class_name == "bool")) {
         return t.is_nullable ? @"($code ?? false)" : code;
       }
 
@@ -1628,8 +1633,46 @@ current_class = null;
 
       if (expr is Ir.TernaryExpr) {
         var tern = (Ir.TernaryExpr) expr;
-        return @"($(emit_truthy_condition (tern.cond)) ? $(emit_expr (tern.true_expr)) : $(emit_expr (tern.false_expr)))";
+        var cond_code = emit_truthy_condition(tern.cond);
+
+        int pre_before = pre_stmts.size;
+        var true_code = emit_expr(tern.true_expr);
+        bool true_has_pre = (pre_stmts.size > pre_before);
+
+        // Roll back `true_expr` pre_stmts so we can inspect `false_expr` cleanly
+        var true_pre = new Gee.ArrayList<string> ();
+        while (pre_stmts.size > pre_before) {
+          true_pre.insert(0, pre_stmts.remove_at(pre_stmts.size - 1));
+        }
+
+        var false_code = emit_expr(tern.false_expr);
+        bool false_has_pre = (pre_stmts.size > pre_before);
+
+        var false_pre = new Gee.ArrayList<string> ();
+        while (pre_stmts.size > pre_before) {
+          false_pre.insert(0, pre_stmts.remove_at(pre_stmts.size - 1));
+        }
+
+        if (!true_has_pre && !false_has_pre) {
+          return @"($cond_code ? $true_code : $false_code)";
+        }
+
+        // Branch has pre-statements (e.g. array/hash literal): emit short-circuiting `if/else`
+        var tmp = @"_tern_$(temp_counter++)";
+        var vtype = tern.inferred_type.kind != TypeKind.UNKNOWN
+                    ? tern.inferred_type.to_vala_type()
+                    : "RbValue";
+        emit_pre_stmt(@"$vtype $tmp;");
+        emit_pre_stmt(@"if ($cond_code) {");
+        foreach (var line in true_pre) emit_pre_stmt("    " + line);
+        emit_pre_stmt(@"    $tmp = $true_code;");
+        emit_pre_stmt("} else {");
+        foreach (var line in false_pre) emit_pre_stmt("    " + line);
+        emit_pre_stmt(@"    $tmp = $false_code;");
+        emit_pre_stmt("}");
+        return tmp;
       }
+
 
       if (expr is Ir.SuperExpr) {
         var sup = (Ir.SuperExpr) expr;
@@ -1708,7 +1751,9 @@ current_class = null;
           else {
             var last = stmts.get(stmts.size - 1);
             bool already_returns = (last is Ir.ReturnStmt) ||
-                                   (last is Ir.ExprStmt && ((Ir.ExprStmt) last).is_implicit_return);
+                       (last is Ir.NextStmt) ||
+                       (last is Ir.ExprStmt && ((Ir.ExprStmt) last).is_implicit_return);
+
             needs_fallback_ret = !already_returns;
           }
         }
@@ -1733,14 +1778,21 @@ current_class = null;
         return render_closure_body(param_str, lam.body, prolog_casts, expected_ret, fallback_ret);
       }
 
-
+      // yield block_given?
       if (expr is Ir.YieldExpr) {
         var y = (Ir.YieldExpr) expr;
         var bname = (current_method != null && current_method.block_param_name != null)
                     ? current_method.block_param_name
-                    : "_block";
+                    : null;
+        if (bname == null) {
+          emit_pre_stmt("throw new RubyError.RUNTIME (\"no block given (yield)\");");
+          return "null";
+        }
+        emit_pre_stmt(@"if ($bname == null) { throw new RubyError.RUNTIME (\"no block given (yield)\"); }");
         return @"$bname ($(emit_arg_list (y.args)))";
       }
+
+  
 
 
       if (expr is Ir.InterpolatedStringExpr) {
@@ -1801,7 +1853,17 @@ current_class = null;
       if (expr is Ir.BinaryExpr) {
         var bin = (Ir.BinaryExpr) expr;
 
+        if (bin.op == "%" && bin.left.inferred_type.kind == TypeKind.STRING) {
+          var fmt_call = new Ir.CallExpr();
+          fmt_call.receiver = bin.left;
+          fmt_call.method_name = "%";
+          fmt_call.args.add(bin.right);
+          return emit_call(fmt_call);
+        }
+
         if (bin.resolved_method != null) {
+
+          
           var l = emit_expr(bin.left);
           var r = emit_expr(bin.right);
           var mname = bin.resolved_method.emit_name ?? Sema.sanitize_rb_ident(bin.resolved_method.name);
@@ -1826,42 +1888,142 @@ current_class = null;
         }
         */
         
-             if (bin.op == "&&") {
+                   if (bin.op == "&&") {
           if (bin.inferred_type.kind == TypeKind.BOOL) {
-            return @"($(emit_as_bool (bin.left)) && $(emit_as_bool (bin.right)))";
+            var lhs_b = emit_as_bool(bin.left);
+            int pre_before = pre_stmts.size;
+            var rhs_b = emit_as_bool(bin.right);
+            if (pre_stmts.size == pre_before) {
+              return @"($lhs_b && $rhs_b)";
+            }
+            var rhs_pre = new Gee.ArrayList<string> ();
+            while (pre_stmts.size > pre_before) {
+              rhs_pre.insert(0, pre_stmts.remove_at(pre_stmts.size - 1));
+            }
+            var tmp = @"_and_$(temp_counter++)";
+            emit_pre_stmt(@"bool $tmp = false;");
+            emit_pre_stmt(@"if ($lhs_b) {");
+            foreach (var line in rhs_pre) emit_pre_stmt("    " + line);
+            emit_pre_stmt(@"    $tmp = $rhs_b;");
+            emit_pre_stmt("}");
+            return tmp;
           }
+
           var cond = emit_as_bool(bin.left);
+          int pre_before = pre_stmts.size;
           var rhs = emit_expr(bin.right);
-          return @"($cond ? $rhs : null)";
+          if (pre_stmts.size == pre_before) {
+            return @"($cond ? $rhs : null)";
+          }
+          var rhs_pre = new Gee.ArrayList<string> ();
+          while (pre_stmts.size > pre_before) {
+            rhs_pre.insert(0, pre_stmts.remove_at(pre_stmts.size - 1));
+          }
+          var tmp = @"_and_$(temp_counter++)";
+          var vtype = bin.inferred_type.kind != TypeKind.UNKNOWN ? bin.inferred_type.to_vala_type() : "RbValue";
+          emit_pre_stmt(@"$vtype $tmp = null;");
+          emit_pre_stmt(@"if ($cond) {");
+          foreach (var line in rhs_pre) emit_pre_stmt("    " + line);
+          emit_pre_stmt(@"    $tmp = $rhs;");
+          emit_pre_stmt("}");
+          return tmp;
         }
 
         if (bin.op == "||") {
           if (bin.inferred_type.kind == TypeKind.BOOL) {
-            return @"($(emit_as_bool (bin.left)) || $(emit_as_bool (bin.right)))";
+            var lhs_b = emit_as_bool(bin.left);
+            int pre_before = pre_stmts.size;
+            var rhs_b = emit_as_bool(bin.right);
+            if (pre_stmts.size == pre_before) {
+              return @"($lhs_b || $rhs_b)";
+            }
+            var rhs_pre = new Gee.ArrayList<string> ();
+            while (pre_stmts.size > pre_before) {
+              rhs_pre.insert(0, pre_stmts.remove_at(pre_stmts.size - 1));
+            }
+            var tmp = @"_or_$(temp_counter++)";
+            emit_pre_stmt(@"bool $tmp = true;");
+            emit_pre_stmt(@"if (!($lhs_b)) {");
+            foreach (var line in rhs_pre) emit_pre_stmt("    " + line);
+            emit_pre_stmt(@"    $tmp = $rhs_b;");
+            emit_pre_stmt("}");
+            return tmp;
           }
 
           bool is_simple_lhs = (bin.left is Ir.VarRefExpr ||
                                 bin.left is Ir.LiteralExpr ||
                                 bin.left is Ir.GlobalRefExpr);
 
-          var l = emit_expr(bin.left);
-          var r = emit_expr(bin.right);
+          bool lhs_boxed = (bin.left.cast_to != null &&
+                            bin.left.cast_to.kind == TypeKind.DYNAMIC &&
+                            bin.left.inferred_type.kind != TypeKind.DYNAMIC &&
+                            bin.left.inferred_type.kind != TypeKind.UNKNOWN);
 
+          var l_raw = emit_expr_unwrapped(bin.left);
           if (!is_simple_lhs) {
-            var tmp = @"_or_$(temp_counter++)";
-            emit_pre_stmt(@"    var $tmp = $l;");
-            l = tmp;
+            var tmp_l = @"_orl_$(temp_counter++)";
+            emit_pre_stmt(@"var $tmp_l = $l_raw;");
+            l_raw = tmp_l;
           }
 
-          if (bin.left.inferred_type.kind != TypeKind.BOOL &&
-              bin.left.inferred_type.kind != TypeKind.DYNAMIC &&
-              bin.left.inferred_type.kind != TypeKind.UNKNOWN) {
-            return @"($l != null ? $l : $r)";
+          var l_boxed = lhs_boxed
+                        ? apply_cast(l_raw, bin.left.inferred_type, bin.left.cast_to)
+                        : l_raw;
+
+          
+          bool is_scalar_type = (bin.left.inferred_type.kind == TypeKind.INT ||
+                                 bin.left.inferred_type.kind == TypeKind.FLOAT ||
+                                 (bin.left.inferred_type.kind == TypeKind.CLASS &&
+                                  (bin.left.inferred_type.class_name == "int64" ||
+                                   bin.left.inferred_type.class_name == "double" ||
+                                   Sema.TypeAnalyzer.is_c_scalar_class(bin.left.inferred_type))));
+          if (is_scalar_type && !bin.left.inferred_type.is_nullable) {
+            return l_boxed;
           }
 
-          var cond = is_simple_lhs ? emit_as_bool(bin.left) : @"RbValue.is_truthy ($l)";
-          return @"($cond ? $l : $r)";
+          bool is_non_null_scalar = !bin.left.inferred_type.is_nullable &&
+                                    (bin.left.inferred_type.kind == TypeKind.INT ||
+                                     bin.left.inferred_type.kind == TypeKind.FLOAT ||
+                                     (bin.left.inferred_type.kind == TypeKind.CLASS &&
+                                      (bin.left.inferred_type.class_name == "int64" ||
+                                       bin.left.inferred_type.class_name == "double" ||
+                                       Sema.TypeAnalyzer.is_c_scalar_class(bin.left.inferred_type))));
+
+          if (is_non_null_scalar) {
+            return l_boxed;
+          }
+
+          bool non_bool_static = (bin.left.inferred_type.kind != TypeKind.BOOL &&
+                                  bin.left.inferred_type.kind != TypeKind.DYNAMIC &&
+                                  bin.left.inferred_type.kind != TypeKind.UNKNOWN);
+          var cond = non_bool_static
+                     ? @"($l_raw != null)"
+                     : @"RbValue.is_truthy ($l_raw)";
+
+          int pre_before = pre_stmts.size;
+          var r = emit_expr(bin.right);
+          if (pre_stmts.size == pre_before) {
+            return @"($cond ? $l_boxed : $r)";
+          }
+
+          var rhs_pre = new Gee.ArrayList<string> ();
+          while (pre_stmts.size > pre_before) {
+            rhs_pre.insert(0, pre_stmts.remove_at(pre_stmts.size - 1));
+          }
+          var tmp = @"_or_$(temp_counter++)";
+          var vtype = bin.inferred_type.kind != TypeKind.UNKNOWN ? bin.inferred_type.to_vala_type() : "RbValue";
+          emit_pre_stmt(@"$vtype $tmp;");
+          emit_pre_stmt(@"if ($cond) {");
+          emit_pre_stmt(@"    $tmp = $l_boxed;");
+          emit_pre_stmt("} else {");
+          foreach (var line in rhs_pre) emit_pre_stmt("    " + line);
+          emit_pre_stmt(@"    $tmp = $r;");
+          emit_pre_stmt("}");
+          return tmp;
         }
+
+
+
 
 
         
@@ -1884,17 +2046,60 @@ current_class = null;
 
 
         // `x == nil` / `x != nil` -> `(x == null)` / `(x != null)`
+        // `x == nil` / `x != nil` -> `(x == null)` / `(x != null)`
         if (bin.op == "==" || bin.op == "!=") {
           if (bin.right.inferred_type.kind == TypeKind.NIL) {
             var l = emit_expr(bin.left);
+            if (bin.left.inferred_type.kind == TypeKind.DYNAMIC) {
+              return bin.op == "=="
+                     ? @"($l == null || $l.is_nil ())"
+                     : @"($l != null && !$l.is_nil ())";
+            }
             return @"($l $(bin.op) null)";
           }
 
           if (bin.left.inferred_type.kind == TypeKind.NIL) {
             var r = emit_expr(bin.right);
+            if (bin.right.inferred_type.kind == TypeKind.DYNAMIC) {
+              return bin.op == "=="
+                     ? @"($r == null || $r.is_nil ())"
+                     : @"($r != null && !$r.is_nil ())";
+            }
             return @"(null $(bin.op) $r)";
           }
+
+          // Dynamic `RbValue` equality against static scalars, strings, or another `RbValue`
+          var lk = bin.left.inferred_type.kind;
+          var rk = bin.right.inferred_type.kind;
+          if (lk == TypeKind.DYNAMIC || rk == TypeKind.DYNAMIC) {
+            bool dyn_left = (lk == TypeKind.DYNAMIC);
+            var dyn_expr = dyn_left ? bin.left : bin.right;
+            var other_expr = dyn_left ? bin.right : bin.left;
+            var other_k = other_expr.inferred_type.kind;
+
+            var d_code = emit_expr(dyn_expr);
+            var o_code = emit_expr(other_expr);
+            var d_tmp = @"_eqd_$(temp_counter++)";
+            emit_pre_stmt(@"var $d_tmp = $d_code;");
+
+            string eq_cond;
+            if (other_k == TypeKind.DYNAMIC) {
+              eq_cond = @"RbValue.equals ($d_tmp, $o_code)";
+            } else if (other_k == TypeKind.INT || Sema.TypeAnalyzer.is_c_scalar_class(other_expr.inferred_type)) {
+              eq_cond = @"($d_tmp != null && $d_tmp.is_int () && $d_tmp.to_i () == $o_code)";
+            } else if (other_k == TypeKind.FLOAT) {
+              eq_cond = @"($d_tmp != null && ($d_tmp.is_float () || $d_tmp.is_int ()) && $d_tmp.to_f () == $o_code)";
+            } else if (other_k == TypeKind.BOOL) {
+              eq_cond = @"($d_tmp != null && $d_tmp.is_bool () && $d_tmp.to_b () == $o_code)";
+            } else if (other_k == TypeKind.STRING) {
+              eq_cond = @"($d_tmp != null && $d_tmp.is_string () && $d_tmp.to_s () == $o_code)";
+            } else {
+              eq_cond = @"($d_tmp != null && $d_tmp.as_object () == $o_code)";
+            }
+            return (bin.op == "==") ? eq_cond : @"(!($eq_cond))";
+          }
         }
+
 
         var l = emit_expr(bin.left);
         var r = emit_expr(bin.right);

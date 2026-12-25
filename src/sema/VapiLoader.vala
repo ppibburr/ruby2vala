@@ -324,6 +324,10 @@ namespace Ruby2Vala.Sema {
         ir_p.name = vp.name;
         ir_p.is_explicit = true;
         ir_p.rb_type = map_vala_data_type(vp.variable_type);
+        if (ir_p.rb_type.kind == TypeKind.DELEGATE) {
+          ir_m.block_param_name = ir_p.name;
+        }
+
 
         if (declaring_class != null && declaring_class.has_prefix("RubyRuntime.") &&
             ir_p.name == "args" && ir_p.rb_type.kind == TypeKind.ARRAY) {

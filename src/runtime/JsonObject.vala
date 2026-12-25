@@ -229,7 +229,7 @@ namespace RubyRuntime {
 
         public virtual string to_s () {
             if (is_nil ()) {
-                return ((string) "nil");
+                return "nil";
             }
             if ((this.__node.get_node_type () == Json.NodeType.VALUE)) {
                 var vt = this.__node.get_value_type ();

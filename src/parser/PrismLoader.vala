@@ -496,6 +496,8 @@ namespace Ruby2Vala.Parser {
 
 
       var blk_param = Prism.Bridge.params_block_name(parser, params_node);
+      m.yield_params.add_all(meta.yield_params);
+      m.yield_return_type = meta.yield_return_type;
 
       if (blk_param != null) {
         m.block_param_name = blk_param;
@@ -523,9 +525,7 @@ namespace Ruby2Vala.Parser {
         }
         m.params.add(bp);
       }
-
-
-
+      
       if (Prism.Bridge.def_body(node) != null) {
         if (Prism.Bridge.def_body(node).type == Prism.NodeType.BEGIN_NODE) {
           m.body = new Ir.Block();
@@ -536,8 +536,83 @@ namespace Ruby2Vala.Parser {
         }
       }
 
+      if (m.block_param_name == null && m.body != null && block_uses_yield_or_block_given(m.body)) {
+        m.block_param_name = "_block";
+        var bp = new Ir.ParamDecl();
+        bp.name = "_block";
+        bp.rb_type = RbType.dyn();
+        m.params.add(bp);
+      }
+
+
       return m;
     }
+
+    private bool block_uses_yield_or_block_given (Ir.Block? blk) {
+      if (blk == null) return false;
+      foreach (var s in blk.statements) {
+        if (stmt_uses_yield_or_block_given(s)) return true;
+      }
+      return false;
+    }
+
+    private bool stmt_uses_yield_or_block_given (Ir.Stmt? s) {
+      if (s == null) return false;
+      if (s is Ir.ExprStmt) return expr_uses_yield_or_block_given(((Ir.ExprStmt) s).expr);
+      if (s is Ir.AssignStmt) return expr_uses_yield_or_block_given(((Ir.AssignStmt) s).value);
+      if (s is Ir.ReturnStmt) return expr_uses_yield_or_block_given(((Ir.ReturnStmt) s).value);
+      if (s is Ir.IfStmt) {
+        var ifs = (Ir.IfStmt) s;
+        return expr_uses_yield_or_block_given(ifs.condition) ||
+               block_uses_yield_or_block_given(ifs.then_block) ||
+               block_uses_yield_or_block_given(ifs.else_block);
+      }
+      if (s is Ir.WhileStmt) {
+        var ws = (Ir.WhileStmt) s;
+        return expr_uses_yield_or_block_given(ws.condition) || block_uses_yield_or_block_given(ws.body);
+      }
+      if (s is Ir.ForStmt) {
+        var fs = (Ir.ForStmt) s;
+        return expr_uses_yield_or_block_given(fs.collection) || block_uses_yield_or_block_given(fs.body);
+      }
+      if (s is Ir.BeginRescueStmt) {
+        var br = (Ir.BeginRescueStmt) s;
+        if (block_uses_yield_or_block_given(br.try_block)) return true;
+        foreach (var rc in br.rescues) {
+          if (block_uses_yield_or_block_given(rc.body)) return true;
+        }
+        return block_uses_yield_or_block_given(br.ensure_block);
+      }
+      return false;
+    }
+
+    private bool expr_uses_yield_or_block_given (Ir.Expr? e) {
+      if (e == null) return false;
+      if (e is Ir.YieldExpr) return true;
+      if (e is Ir.CallExpr) {
+        var c = (Ir.CallExpr) e;
+        if (c.receiver == null && c.method_name == "block_given?" && c.args.size == 0) return true;
+        if (expr_uses_yield_or_block_given(c.receiver)) return true;
+        foreach (var arg in c.args) {
+          if (expr_uses_yield_or_block_given(arg)) return true;
+        }
+        return false;
+      }
+      if (e is Ir.BinaryExpr) {
+        var b = (Ir.BinaryExpr) e;
+        return expr_uses_yield_or_block_given(b.left) || expr_uses_yield_or_block_given(b.right);
+      }
+      if (e is Ir.NotExpr) return expr_uses_yield_or_block_given(((Ir.NotExpr) e).inner);
+      if (e is Ir.TernaryExpr) {
+        var t = (Ir.TernaryExpr) e;
+        return expr_uses_yield_or_block_given(t.cond) ||
+               expr_uses_yield_or_block_given(t.true_expr) ||
+               expr_uses_yield_or_block_given(t.false_expr);
+      }
+
+      return false;
+    }
+
 
     internal Ir.Block lower_block(Prism.Node? body_node) {
       var block = new Ir.Block();
@@ -1280,7 +1355,7 @@ if (meta.var_type != null) {
 
 
       // 1. Method(:foo) / method(:foo) / obj.method(:foo) -> Ir.MethodRefExpr
-      bool is_method_lookup = (call.method_name == "method") ||
+      bool is_method_lookup = (call.method_name == "method") || (call.method_name == "Method" && call.receiver == null) ||
                               (call.method_name == "new" && call.receiver is Ir.VarRefExpr &&
                                ((Ir.VarRefExpr) call.receiver).name == "Method");
 
@@ -1338,9 +1413,11 @@ if (meta.var_type != null) {
     }
 
     private bool is_binary_op(string op) {
-      return op == "+" || op == "-" || op == "*" || op == "/" || op == "==" || op == "!=" ||
-             op == "<" || op == ">" || op == "<=" || op == ">=" || op == "=~" || op == "!~";
+      return op == "+" || op == "-" || op == "*" || op == "/" || op == "%" ||
+             op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" ||
+             op == "=~" || op == "!~";
     }
+
 
     private Ir.MethodDecl build_extern_method (YardMeta meta) {
       var m = new Ir.MethodDecl();

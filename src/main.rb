@@ -84,9 +84,10 @@ class R2V
     Ruby2Vala::Sema::HashCallInferer.new
     Ruby2Vala::Sema::LastArgLambdaInjectionCallInferer.new
     Ruby2Vala::Sema::LoopCallInferer.new
-    Ruby2Vala::Sema::MethodAsReceiverCallInferer.new
+    Ruby2Vala::MethodLanguageFeature.new
     Ruby2Vala::Sema::PropertyCallInferer.new
     Ruby2Vala::Sema::ClassAsReceiverCallInferer.new
+    Ruby2Vala::Sema::StringCallInferer.new
     Ruby2Vala::Sema::CoreCallInferer.new
     Ruby2Vala::Sema::CollectionsCallInferer.new
 

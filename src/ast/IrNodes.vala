@@ -25,7 +25,7 @@ namespace Ruby2Vala.Ir {
     public Gee.ArrayList<string> loaded_files = new Gee.ArrayList<string> ();
     
     public Gee.ArrayList<ClassDecl> classes { get; set; default = new Gee.ArrayList<ClassDecl> (); }
-    public Gee.ArrayList<MethodDecl> top_level_methods { get; default = new Gee.ArrayList<MethodDecl> (); }
+    public Gee.ArrayList<MethodDecl> top_level_methods { get; set;default = new Gee.ArrayList<MethodDecl> (); }
     public Gee.ArrayList<Stmt> main_stmts { get; default = new Gee.ArrayList<Stmt> (); }
     // Add to Ir.Program:
     public Gee.ArrayList<string> packages { get; default = new Gee.ArrayList<string> (); }
@@ -34,7 +34,10 @@ namespace Ruby2Vala.Ir {
     public Gee.ArrayList<string> top_level_inline_vala { get; default = new Gee.ArrayList<string> (); }
     public Gee.ArrayList<string> shared_libs { get; default = new Gee.ArrayList<string> (); }
     public string file_path {get;set; default="<eval>";}
-
+   
+    /*public mutate_top_level_methods() {
+    
+    }*/
 
   }
 
@@ -181,6 +184,8 @@ namespace Ruby2Vala.Ir {
     public bool is_abstract { get; set; default = false; }
     public bool is_property_accessor { get; set; default = false; }
     public bool is_setter { get; set; default = false; }
+    public Gee.ArrayList<RbType> yield_params { get; set; default = new Gee.ArrayList<RbType>(); }
+    public RbType? yield_return_type { get; set; default = null; }
 
     public string? namespace_name { get; set; }
     private string? _emit_name = null;
@@ -278,7 +283,8 @@ namespace Ruby2Vala.Ir {
   public class CallExpr : Expr {
     public Expr? receiver { get; set; }     // null for implicit self / Kernel (puts, p, open)
     public string method_name { get; set; }
-    
+    public bool is_statement { get; set; default = false; }
+
     public MethodDecl resolved_method {get; set;}
     public string? block_rest_param { get; set; default = null; }
     public string sane_method_name {

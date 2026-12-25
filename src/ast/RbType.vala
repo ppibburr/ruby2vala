@@ -113,16 +113,25 @@ namespace Ruby2Vala {
 
     // Core type unification for Pass 2 (e.g., unifying branch return types or array elements)
     public static RbType unify (RbType a, RbType b) {
-      if (a.kind == TypeKind.UNKNOWN) return b;
+       //if (a.kind == TypeKind.UNKNOWN) return b;
+       //if (b.kind == TypeKind.UNKNOWN) return a;
 
-      if (b.kind == TypeKind.UNKNOWN) return a;
+      if (a.kind == TypeKind.UNKNOWN) return b.copy();
+      if (b.kind == TypeKind.UNKNOWN) return a.copy();
+
 
       if (a.kind == TypeKind.DYNAMIC || b.kind == TypeKind.DYNAMIC) return RbType.dyn();
 
       // Unifying Type + nil -> Type?
-      if (a.kind == TypeKind.NIL) return b.as_nullable();
+ if (a.kind == TypeKind.NIL) {
+   if (b.kind == TypeKind.NIL || b.kind == TypeKind.VOID) return new RbType(TypeKind.NIL);
+   return b.as_nullable();
+ }
+ if (b.kind == TypeKind.NIL) {
+   if (a.kind == TypeKind.NIL || a.kind == TypeKind.VOID) return new RbType(TypeKind.NIL);
+   return a.as_nullable();
+ }
 
-      if (b.kind == TypeKind.NIL) return a.as_nullable();
 
       // Numeric widening: Int + Float -> Float
       if ((a.kind == TypeKind.INT && b.kind == TypeKind.FLOAT) ||
@@ -184,6 +193,10 @@ namespace Ruby2Vala {
       case TypeKind.DYNAMIC: return "RbValue";           // RbValue inherently handles nil
 
       case TypeKind.REGEX:   return "GLib.Regex";
+      case TypeKind.DELEGATE:
+        var dname = class_name ?? "void";
+        return is_nullable ? @"$dname?" : dname;
+
 
       case TypeKind.ARRAY:
         var elem = type_args.size > 0 ? type_args[0].to_generic_arg() : "RbValue";

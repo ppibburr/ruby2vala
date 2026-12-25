@@ -13,6 +13,21 @@ namespace RubyRuntime {
       _tag = Tag.NIL;
     }
 
+    public static bool equals (RbValue? a, RbValue? b) {
+      if (a == null && b == null) return true;
+      if (a == null || b == null) return false;
+      if (a.is_nil () && b.is_nil ()) return true;
+      if (a.is_nil () || b.is_nil ()) return false;
+      if (a.is_int () && b.is_int ()) return a.to_i () == b.to_i ();
+      if ((a.is_int () || a.is_float ()) && (b.is_int () || b.is_float ())) {
+        return a.to_f () == b.to_f ();
+      }
+      if (a.is_bool () && b.is_bool ()) return a.to_b () == b.to_b ();
+      if (a.is_string () && b.is_string ()) return a.to_s () == b.to_s ();
+      return a.as_object () == b.as_object ();
+    }
+
+
     public RbValue.from_int (int64 v) {
       _tag = Tag.INT; _i = v;
     }

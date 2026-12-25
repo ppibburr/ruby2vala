@@ -92,6 +92,7 @@ task :emit_r2v do
   next unless File.executable?(R2V_BIN)
   Dir.glob("src/**/*.rb").sort.each do |rb_path|
     vala_path = rb_path.sub(/\.rb\z/, ".vala")
+    backup vala_path
     sh({ "LEAN" => "1" }, R2V_BIN, "emit", rb_path, "-o", vala_path)
   end
 end
@@ -106,10 +107,29 @@ end
 
 desc "Build core and explicit stdlib shared libraries"
 task :stdlib => [:build] do
-  %w[stdlib/file.rb stdlib/dir.rb stdlib/time.rb].each do |lib_rb|
+  %w[stdlib/file.rb stdlib/dir.rb stdlib/time.rb stdlib/stringio.rb stdlib/base64.rb stdlib/csv.rb].each do |lib_rb|
+    backup lib_rb
     build_stdlib_lib(lib_rb)
   end
 end
+
+task :stdlibc do
+  args = ARGV.drop(1)
+  
+  # Register each argument as a blank task so Rake doesn't raise an error
+  args.each { |arg| task arg.to_sym do ; end }
+  
+  if s = args[0]
+    raise "No such file: #{s}" if !File.exist?(s)
+  
+    backup s
+    build_stdlib_lib s
+    
+  else
+    raise "No file passed to task!"
+  end
+end
+
 
 desc "Run unit tests and sample integration suite"
 task :test => [:stdlib] do
@@ -231,3 +251,151 @@ task :library    => [:r2vl]
 task :execute    => [:r2ve]
 task :ruby       => [:r2v_gi]
 task :extension  => [:r2vx]
+
+def backup o
+  a = Dir.glob("backup/#{o}.backup.*").sort do |x,y|
+    x.split(".")[-1].to_i <=> y.split(".")[-1].to_i
+  end
+  
+  i = a.length
+  
+  if a.length >= 5
+    sh "rm #{a[0]}"
+    a[1..-1].each_with_index do |f,ni|
+      sh "mv #{f} #{f.gsub(/\.[0-9]+$/, ".#{ni}")}"
+    end
+    
+    i = 4
+  end
+  
+  t = "backup/#{o}.backup.#{i}"
+  
+  sh "mkdir -p backup/#{File.dirname(o)}"
+  sh "cp #{o} #{t}"
+  
+  raise "File contents differ!" if !FileUtils.compare_file(o, t)
+end
+
+`mkdir -p backup/src/`
+
+def restore o, i=-1
+  t = "#{o}.backup.#{i}" if i >= 0
+  
+  if i < 0
+    a = Dir.glob("backup/#{o}.backup.{[0-9]}").sort do |x,y|
+      x.split(".")[-1].to_i <=> y.split(".")[-1].to_i
+    end
+    
+    i = a[-1].split(".")[-1].to_i if !a.empty?
+    t = "#{o}.backup.#{i}"
+  end  
+  
+  raise "No Backup #{i} of #{o}" if (i < 0) || !File.exist?("backup/#{t}")
+  
+  x = "cp backup/#{t} #{o}"
+  sh x
+end
+
+task :emit2src do |t|
+  ARGV.shift
+  s = ARGV[-1]
+  if s
+    o = s.gsub(/\.rb$/, ".vala") 
+    
+    backup o
+    
+    s = File.expand_path(ARGV[-1])
+  
+    raise "No Such File: #{s}" unless File.exist? s
+
+    o = File.expand_path(o)
+    
+    x = "LEAN=1 ./build/ruby2vala --lean emit #{s} -o #{o}"
+    sh x
+  elsif ["bootstrap"] != Rake.application.top_level_tasks
+    raise "no file given!"
+  end
+end
+
+task :bootstrap => [:emit2src] do
+  x = "./bin/build.sh"
+  sh x
+end
+
+task :restore do
+  ARGV.shift
+  raise "No target specified!" unless s = ARGV[-1]
+  if ARGV.length == 2
+    s = ARGV.shift
+    i = ARGV.shift
+    if i =~ /^[0-9]+$/
+      i = i.to_i
+    else
+      raise "Bad value for i: #{ARGV[-1]}"
+    end
+  else
+    i = -1
+    s = ARGV[-1]
+  end
+  
+  s = s.gsub(/\.rb$/, ".vala")
+  
+  restore s,i
+  exit!(0)
+end
+
+task :declutter do
+    a=Dir.glob("./**/*.rb")
+    
+    a.each do |f|
+      f =~ /(.*?)\.rb$/
+      
+      bin  = $1
+      junk = "#{f}.vala"
+      
+      [bin,junk].each do |t|
+        next if !File.exist?(t)
+        next if File.directory?(t)
+
+        sh "rm #{t}" 
+        sh "git rm --ignore-unmatch -r #{t}"
+      end
+    end
+    
+    sh "git rm --ignore-unmatch -r backup/" if File.exist?("backup/") 
+    
+    Dir.glob("./*.{rb,vala}").each do |f|
+      f =~ /(.*?)\.(rb|vala)$/
+      t = $1
+      
+      sh "rm #{t}" if File.exist?(t) && !File.directory?(t)
+      sh "git rm --ignore-unmatch -r #{t}"
+    end
+    
+    dot = %w{*.txt *.log *.rb.vala *.rb}
+    
+    dot.each do |f|
+      f = "./#{f}"
+      sh "git rm --ignore-unmatch -r #{f}" if File.exist?(f) 
+    end
+end
+
+task :git => [:declutter] do
+  args = ARGV.drop(1)
+  
+  # Register each argument as a blank task so Rake doesn't raise an error
+  args.each { |arg| task arg.to_sym do ; end }
+  
+  s = args[0]
+
+  x = "git add Rakefile README.md meson.build src/ stdlib/ bin/ test/ vapi/ samples/"
+  sh x
+  
+  sh "git commit -m '#{s || "rake commit"}'"
+  sh "git push -u origin main"
+end
+
+task :tar => [:declutter] do
+  x = "tar --exclude='*.txt' --exclude='*.log' --exclude='*.gz' --exclude='*.rb' --exclude='*.vala' --exclude='./backup/' -czf ../ruby2vala-$(date +%Y%m%d)_$(date +%M)_$(date +%s).tar.gz ."
+  sh x
+end

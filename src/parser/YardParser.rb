@@ -9,7 +9,10 @@ class YardMeta < GLib::Object
   attr_reader :param_dirs
   # @type [Array<String>]
   attr_reader :generic_params
-
+  # @type [Array<Ruby2Vala.RbType>]
+  attr_reader :yield_params
+  # @type [Ruby2Vala.RbType?]
+  attr_accessor :yield_return_type
   # @type [Ruby2Vala.RbType?]
   attr_accessor :return_type
   # @type [Ruby2Vala.RbType?]
@@ -47,6 +50,7 @@ class YardMeta < GLib::Object
 
     # @type [Array<String>]
     @generic_params = []
+    @yield_params = []
     @is_gobject = false
     @is_abstract = false
     @is_signal = false
@@ -133,7 +137,30 @@ class YardMeta < GLib::Object
      #   if tstr.length > 0
      #     meta.var_type = YardMeta.parse_type(tstr)
      #   end
-  
+      elsif line.start_with?("@yield ")
+        rest = line[7, line.length - 7].strip
+        tstr = YardMeta.extract_bracket_type(rest)
+        if tstr != nil && tstr.length > 0
+          yparts = tstr.split(",")
+          y_idx = 0
+          while y_idx < yparts.length
+            clean = yparts[y_idx].strip
+            if clean.length > 0
+              meta.yield_params << YardMeta.parse_type(clean)
+            end
+            y_idx += 1
+          end
+        end
+        
+        arrow_idx = rest.index("->")
+        
+        if arrow_idx != nil
+          ret_str = rest[arrow_idx + 2, rest.length - arrow_idx - 2].strip
+          ret_str = ret_str[1, ret_str.length - 2].strip if ret_str.start_with?("[") && ret_str.end_with?("]")
+          meta.yield_return_type = YardMeta.parse_type(ret_str) if ret_str.length > 0
+        end
+
+
       elsif line.start_with?("@type ")
         tstr = YardMeta.extract_bracket_type(line[6, line.length - 6])
         if tstr != nil
