@@ -84,6 +84,7 @@ class R2V
     Ruby2Vala::Sema::HashCallInferer.new
     Ruby2Vala::Sema::LastArgLambdaInjectionCallInferer.new
     Ruby2Vala::Sema::LoopCallInferer.new
+    Ruby2Vala::AsyncLanguageFeature.new();
     Ruby2Vala::MethodLanguageFeature.new
     Ruby2Vala::Sema::PropertyCallInferer.new
     Ruby2Vala::Sema::ClassAsReceiverCallInferer.new
@@ -334,6 +335,8 @@ class R2V
         end
                 valac_cmd << "--pkg"
         valac_cmd << vstem
+      elsif pkg.end_with?(".vala")
+        valac_cmd << pkg
       else
         external_pkgs << pkg
         valac_cmd << "--pkg"
@@ -348,10 +351,11 @@ class R2V
     typelib_path = ""
 
     if @is_lib
-      ns_name = resolve_gir_namespace(program, stem)
+      ns_name = resolve_gir_namespace(program, stem).gsub(".", "")
       gir_name = "#{ns_name}-0.1.gir"
       gir_path = GLib::Path.build_filename(out_dir, gir_name)
       typelib_path = GLib::Path.build_filename(out_dir, "#{ns_name}-0.1.typelib")
+
 
       valac_cmd << "--library=#{stem}"
       valac_cmd << "-H"

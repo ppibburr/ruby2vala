@@ -3,6 +3,7 @@ using Gee;
 using RubyRuntime;
 
 
+[CCode (gir_namespace = "Ruby2ValaParser", gir_version = "0.1")]
 namespace Ruby2Vala.Parser {
     public class ProjectLoader : GLib.Object {
         protected bool _load_core;

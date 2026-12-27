@@ -31,7 +31,8 @@ namespace Ruby2Vala.Sema {
 
     }
 
-     public static void load_packages_into (Gee.List<string> packages, SymbolTable symtab) {
+     public static void load_packages_into (Gee.List<string> packages, SymbolTable symtab_) {
+       symtab = symtab_;
 
       var ctx = new Vala.CodeContext();
       ctx.report = new SilentValaReport();
@@ -66,6 +67,19 @@ namespace Ruby2Vala.Sema {
       ctx.check();
 
       walk_namespace(ctx.root, symtab);
+
+      foreach (var csym in symtab.classes.values) {
+        if (!csym.decl.is_external) continue;
+        foreach (var m in csym.decl.methods) {
+          foreach (var p in m.params) {
+            if (p.rb_type.class_name != null && symtab.delegates.has_key(p.rb_type.class_name)) {
+              p.rb_type.kind = TypeKind.DELEGATE;
+              m.block_param_name = p.name;
+              //stderr.printf("HERE: p.rb_type.class_name: %s, p.name: %s\n", p.rb_type.class_name, p.name);
+            }
+          }
+        }
+      }
 
 
       if (Environment.get_variable("R2V_NO_RUNTIME_VAPI") != "1" &&
@@ -297,6 +311,12 @@ namespace Ruby2Vala.Sema {
 
     private static Ir.MethodDecl build_ir_method_from_vala (Vala.Method m, bool force_static = false, string? declaring_class = null) {
       var ir_m = new Ir.MethodDecl();
+      
+      ir_m.is_async = m.coroutine;
+      ir_m.is_virtual = m.is_virtual;
+      ir_m.is_abstract = m.is_abstract;
+
+      
       ir_m.name = m.name;
       ir_m.declaring_class = declaring_class;
 
@@ -324,9 +344,15 @@ namespace Ruby2Vala.Sema {
         ir_p.name = vp.name;
         ir_p.is_explicit = true;
         ir_p.rb_type = map_vala_data_type(vp.variable_type);
+        if (vp.variable_type is Vala.DelegateType ||
+            (ir_p.rb_type.class_name != null && symtab.delegates.has_key(ir_p.rb_type.class_name))) {
+          ir_p.rb_type.kind = TypeKind.DELEGATE;
+        }
         if (ir_p.rb_type.kind == TypeKind.DELEGATE) {
           ir_m.block_param_name = ir_p.name;
         }
+
+
 
 
         if (declaring_class != null && declaring_class.has_prefix("RubyRuntime.") &&
@@ -452,28 +478,39 @@ namespace Ruby2Vala.Sema {
       }
     }
 
+    private static SymbolTable symtab;
 
-    private static void register_vala_class (Vala.Class cl, SymbolTable symtab) {
+    private static void register_vala_class (Vala.Class cl, SymbolTable symtab_) {
+      symtab = symtab_;
       var raw_full = cl.get_full_name();
 
       if (raw_full == null) return;
       var full_name = raw_full.has_prefix(".") ? raw_full.substring(1) : raw_full;
 
+
+
       var ir_cls = new Ir.ClassDecl();
       ir_cls.name = full_name;
       ir_cls.is_gobject = true;
       ir_cls.is_external = true;
+      
 
+
+      // Record Vala superclass chain (e.g., Gtk.Window -> Gtk.Bin -> Gtk.Container -> Gtk.Widget)
       // Record Vala superclass chain (e.g., Gtk.Window -> Gtk.Bin -> Gtk.Container -> Gtk.Widget)
       if (cl.base_class != null) {
         var sup_name = cl.base_class.get_full_name();
-        ir_cls.super_class = sup_name.has_prefix(".") ? sup_name.substring(1) : sup_name;
+        if (sup_name.has_prefix(".")) sup_name = sup_name.substring(1);
+        int lt = sup_name.index_of("<");
+        if (lt > 0) sup_name = sup_name.substring(0, lt);
+        ir_cls.super_class = sup_name;
       }
 
       foreach (var iface_dt in cl.get_interfaces()) {
         var iname = iface_dt.to_string();
-
-        if (iname.has_prefix("."))  iname = iname.substring(1);
+        if (iname.has_prefix(".")) iname = iname.substring(1);
+        int lt = iname.index_of("<");
+        if (lt > 0) iname = iname.substring(0, lt);
 
         if (!ir_cls.interfaces.contains(iname)) {
           ir_cls.interfaces.add(iname);
@@ -481,7 +518,17 @@ namespace Ruby2Vala.Sema {
       }
 
 
+
       var csym   = new ClassSymbol(ir_cls);
+
+      if (full_name.has_prefix("RubyRuntime.")) {
+        var short_name = full_name.substring(12);
+        if (!short_name.contains(".") && !symtab.classes.has_key(short_name)) {
+          ir_cls.namespace_name = "RubyRuntime";
+          symtab.classes[short_name] = csym;
+        }
+      }
+      
 
       symtab.classes[full_name] = csym;
 
@@ -535,7 +582,8 @@ namespace Ruby2Vala.Sema {
       }
     }
 
-    private static void register_vala_interface (Vala.Interface cl, SymbolTable symtab) {
+    private static void register_vala_interface (Vala.Interface cl, SymbolTable symtab_) {
+      symtab = symtab_;
       var raw_full = cl.get_full_name();
 
       if (raw_full == null) return;
@@ -548,6 +596,8 @@ namespace Ruby2Vala.Sema {
 
       ir_cls.is_interface = true;
 
+
+
       foreach (var req_dt in cl.get_prerequisites()) {
         var rname = req_dt.to_string();
 
@@ -557,11 +607,32 @@ namespace Ruby2Vala.Sema {
           ir_cls.interfaces.add(rname);
         }
       }
+      
+      foreach (var iface_dt in cl.get_interfaces()) {
+        var iname = iface_dt.to_string();
+        if (iname.has_prefix(".")) iname = iname.substring(1);
+        int lt = iname.index_of("<");
+        if (lt > 0) iname = iname.substring(0, lt);
+
+        if (!ir_cls.interfaces.contains(iname)) {
+          ir_cls.interfaces.add(iname);
+        }
+      }
+
 
 
       var csym   = new ClassSymbol(ir_cls);
       csym.is_interface = true;
       symtab.classes[full_name] = csym;
+
+      if (full_name.has_prefix("RubyRuntime.")) {
+        var short_name = full_name.substring(12);
+        if (!short_name.contains(".") && !symtab.classes.has_key(short_name)) {
+          ir_cls.namespace_name = "RubyRuntime";
+          symtab.classes[short_name] = csym;
+        }
+      }
+
 
       foreach (var vf in cl.get_fields()) {
         if (vf.access != Vala.SymbolAccessibility.PUBLIC) continue;

@@ -26,6 +26,25 @@ def bbb
   return z || [sprintf("%s",'oops')]
 end
 
+def async1(loop)
+  defer async2(loop)
+end
+
+def async2 loop
+  GLib::Idle.add method(:async2).callback
+
+  defer
+  
+  puts :second
+  loop.quit
+end
+
+def go loop
+  p :go
+  await async1(loop)
+  p :went
+end
+
 q = 1.then {|x| 5 }
 x = "foo"
 
@@ -44,4 +63,9 @@ rbv = bbb {|i|
   next []
 }
 
-# at this point, rbv is RbValue, and, probaly should be Array<RbValue> ? 
+loop = GLib::MainLoop.new
+go(loop)
+puts :first
+loop.run
+# => first
+# => second

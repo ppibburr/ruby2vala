@@ -466,42 +466,40 @@ namespace Ruby2Vala.Sema {
                          ? anc_meth
                          : (anc_sig ?? anc_meth);
 
-          if (ancestor == null) {
+                   if (ancestor == null) {
             m.is_virtual = !m.is_signal || (m.body != null && m.body.statements.size > 0);
             m.is_override = false;
             m.is_new_slot = has_external_ancestor_method(csym, m.name);
           }
-
-          else if (signatures_match(ancestor, m)) {
-
-
+          else {
             bool from_iface = (ancestor.declaring_class != null &&
                                symtab.classes.has_key(ancestor.declaring_class) &&
                                symtab.classes[ancestor.declaring_class].decl.is_interface);
-            bool can_override = !ancestor.is_external || ancestor.is_virtual || ancestor.is_abstract || ancestor.is_override;
-
             if (from_iface) {
-              m.is_virtual = false;
+              m.is_virtual = true;
               m.is_override = false;
               m.is_new_slot = false;
             }
-            else if (can_override) {
-              ancestor.is_virtual = true;
-              m.is_virtual = false;
-              m.is_override = true;
-              m.is_new_slot = false;
+            else if (signatures_match(ancestor, m)) {
+              bool can_override = !ancestor.is_external || ancestor.is_virtual || ancestor.is_abstract || ancestor.is_override;
+              if (can_override) {
+                ancestor.is_virtual = true;
+                m.is_virtual = false;
+                m.is_override = true;
+                m.is_new_slot = false;
+              }
+              else {
+                // Ancestor method is external and non-virtual (e.g. GLib.Object.get): hide with `new`
+                m.is_virtual = true;
+                m.is_override = false;
+                m.is_new_slot = true;
+              }
             }
             else {
-              // Ancestor method is external and non-virtual (e.g. GLib.Object.get): hide with `new`
               m.is_virtual = true;
               m.is_override = false;
               m.is_new_slot = true;
             }
-          }
-          else {
-            m.is_virtual = true;
-            m.is_override = false;
-            m.is_new_slot = true;
           }
 
           if (m.is_signal) {
@@ -510,6 +508,7 @@ namespace Ruby2Vala.Sema {
         }
       }
     }
+
 
     private bool has_external_ancestor_method (ClassSymbol? csym, string mname) {
       if (csym == null) return false;
@@ -542,13 +541,39 @@ namespace Ruby2Vala.Sema {
       }
       return true;
     }
+    
+    private Ir.MethodDecl? resolve_delegate (string? raw_name) {
+      if (raw_name == null) return null;
+      var name = raw_name.strip();
+      if (name.has_prefix("unowned ")) name = name.substring(8).strip();
+      if (name.has_suffix("?")) name = name.substring(0, name.length - 1);
+      if (symtab.delegates.has_key(name)) return symtab.delegates[name];
+      int dot = name.last_index_of(".");
+      if (dot >= 0) {
+        var short_name = name.substring(dot + 1);
+        if (symtab.delegates.has_key(short_name)) return symtab.delegates[short_name];
+      } else {
+        var suffix = @".$name";
+        foreach (var cand in symtab.delegates.values) {
+          if (cand.name.has_suffix(suffix) || (cand.delegate_type_name != null && cand.delegate_type_name.has_suffix(suffix))) {
+            return cand;
+          }
+        }
+      }
+      return null;
+    }
+    
 
     private bool types_equal (RbType a, RbType b) {
       if (a.kind != b.kind) return false;
 
       if (a.is_nullable != b.is_nullable) return false;
 
-      if (a.class_name != b.class_name) return false;
+      if (a.class_name != b.class_name) {
+        var ca = (a.class_name != null) ? resolve_class_symbol(a.class_name) : null;
+        var cb = (b.class_name != null) ? resolve_class_symbol(b.class_name) : null;
+        if (ca == null || ca != cb) return false;
+      }
 
       if (a.type_args.size != b.type_args.size) return false;
 
@@ -559,6 +584,7 @@ namespace Ruby2Vala.Sema {
       }
       return true;
     }
+
     
     private void propagate_expected_type (Ir.Expr? expr, RbType? expected_t) {
       if (expr == null || expected_t == null ||
@@ -645,10 +671,18 @@ namespace Ruby2Vala.Sema {
     // PASS 1: Register classes, merge reopened classes, index method signatures
     // =========================================================================
     private void run_pass_one (Ir.Program program) {
-
       // 1. Introspect external `.vapi` packages first so external classes & properties are available
       VapiLoader.load_packages_into(program.packages, symtab);
-vapi_pass_started = true;
+      
+      vapi_pass_started = true;
+
+      if (program.is_entry_file && program.main_stmts.size > 0 && !symtab.classes.has_key("R2VMain")) {
+         var main_decl = new Ir.ClassDecl();
+         main_decl.name = "R2VMain";
+         main_decl.is_gobject = true;
+         symtab.classes["R2VMain"] = new ClassSymbol(main_decl);
+      }
+      
       // 2. Register all top-level Ruby methods and `# @method` external declarations
       foreach (var gm in program.top_level_methods) {
         symtab.global_methods[gm.name] = gm;
@@ -1188,13 +1222,30 @@ vapi_pass_started = true;
       }
     }
 
+    private static bool stmt_has_await (Ir.Stmt s) {
+      if (s is Ir.ExprStmt && ((Ir.ExprStmt) s).expr is Ir.AwaitExpr) return true;
+      if (s is Ir.AssignStmt && ((Ir.AssignStmt) s).value is Ir.AwaitExpr) return true;
+      return false;
+    }
+
     public void analyze_block (Ir.Block block, Scope scope, bool is_return_position) {
       var prev_yield = current_block_yield_type;
 
-      if (is_return_position) current_block_yield_type = RbType.unknown();
-      analyze_stmt_list(block.statements, scope, is_return_position);
+      bool has_await = false;
+      foreach (var s in block.statements) {
+        if (stmt_has_await(s)) {
+          has_await = true;
+          break;
+        }
+      }
 
-      if (block.statements.size > 0) {
+      if (is_return_position && !has_await) current_block_yield_type = RbType.unknown();
+      analyze_stmt_list(block.statements, scope, is_return_position && !has_await);
+
+      if (has_await) {
+        block.evaluated_type = new RbType(TypeKind.VOID);
+      }
+      else if (block.statements.size > 0) {
         var last = block.statements.get(block.statements.size - 1);
 
         if (last is Ir.ExprStmt) {
@@ -1225,7 +1276,6 @@ vapi_pass_started = true;
           var nxt = (Ir.NextStmt) last;
           block.evaluated_type = (nxt.value != null) ? nxt.value.inferred_type : new RbType(TypeKind.NIL);
         }
-
         else {
           block.evaluated_type = new RbType(TypeKind.VOID);
         }
@@ -1234,14 +1284,12 @@ vapi_pass_started = true;
         block.evaluated_type = new RbType(TypeKind.VOID);
       }
 
-
-// ... existing tail evaluated_type calculation ...
-      if (is_return_position && current_block_yield_type != null && current_block_yield_type.kind != TypeKind.UNKNOWN) {
+      if (is_return_position && !has_await && current_block_yield_type != null && current_block_yield_type.kind != TypeKind.UNKNOWN) {
         block.evaluated_type = RbType.unify(block.evaluated_type, current_block_yield_type);
       }
       current_block_yield_type = prev_yield;
-
     }
+
 
     internal void analyze_lambda_body (Ir.LambdaExpr lam, Scope outer_scope) {
       var lam_scope = new Scope(outer_scope);
@@ -1257,9 +1305,9 @@ vapi_pass_started = true;
     private void sync_lambda_tail_return (Ir.LambdaExpr lam) {
       RbType? expected_ret = null;
 
-      if (lam.expected_param_type != null && lam.expected_param_type.class_name != null &&
-          symtab.delegates.has_key(lam.expected_param_type.class_name)) {
-        expected_ret = symtab.delegates[lam.expected_param_type.class_name].return_type;
+      var tail_del = (lam.expected_param_type != null) ? resolve_delegate(lam.expected_param_type.class_name) : null;
+      if (tail_del != null) {
+        expected_ret = tail_del.return_type;
       }
 
       if (lam.inferred_type.kind == TypeKind.VOID) expected_ret = new RbType(TypeKind.VOID);
@@ -1267,7 +1315,8 @@ vapi_pass_started = true;
       sync_lambda_block_returns(lam.body, lam.return_type, expected_ret, true);
     }
 
-       private void sync_lambda_block_returns (Ir.Block block, RbType inferred_ret, RbType? expected_ret, bool is_tail_block) {
+
+    private void sync_lambda_block_returns (Ir.Block block, RbType inferred_ret, RbType? expected_ret, bool is_tail_block) {
       var stmts = block.statements;
 
       if (stmts.size == 0) return;
@@ -1334,10 +1383,12 @@ vapi_pass_started = true;
           var estmt = (Ir.ExprStmt) stmt;
           estmt.expr.cast_to = null;
           bool is_void_target = (expected_ret != null && expected_ret.kind == TypeKind.VOID);
+          bool has_explicit_target = (expected_ret != null && expected_ret.kind != TypeKind.VOID && expected_ret.kind != TypeKind.UNKNOWN);
           bool should_return = (!is_void_target &&
-                                inferred_ret.kind != TypeKind.VOID &&
-                                inferred_ret.kind != TypeKind.UNKNOWN &&
-                                inferred_ret.kind != TypeKind.NIL &&
+                                (has_explicit_target ||
+                                 (inferred_ret.kind != TypeKind.VOID &&
+                                  inferred_ret.kind != TypeKind.UNKNOWN &&
+                                  inferred_ret.kind != TypeKind.NIL)) &&
                                 estmt.expr.inferred_type.kind != TypeKind.VOID);
           estmt.is_implicit_return = should_return;
 
@@ -1346,6 +1397,8 @@ vapi_pass_started = true;
             estmt.expr.cast_to = target_ret;
           }
         }
+
+
       }
     }
 
@@ -1451,7 +1504,11 @@ vapi_pass_started = true;
           }
           else if (col_t.type_args.size > 0) {
             var elem = col_t.type_args.get(0).copy();
-            elem.is_nullable = false;
+            if (col_t.class_name != null && col_t.class_name.has_prefix("RubyRuntime.Generator<")) {
+              elem.is_nullable = true;
+            } else {
+              elem.is_nullable = false;
+            }
             f.elem_type = elem;
           }
           else {
@@ -1462,6 +1519,7 @@ vapi_pass_started = true;
           loop_scope.define_or_unify(f.var_name, f.elem_type);
           analyze_block(f.body, loop_scope, false);
         }
+
         else if (stmt is Ir.WhileStmt) {
           var ws = (Ir.WhileStmt) stmt;
           infer_expr(ws.condition, scope);
@@ -1645,35 +1703,36 @@ vapi_pass_started = true;
           scope.define_or_unify(assign.target_name, target_type);
         }
 
-        if (assign.value is Ir.ArrayExpr || assign.value is Ir.HashExpr) {
-          var bound = scope.lookup_local(assign.target_name);
-          if (bound != null) assign.value.inferred_type = bound;
-        }
-        break;
-
-
-      case Ir.AssignTargetKind.IVAR:
-
-        if (current_class != null && assign.value is Ir.ArrayExpr &&
-            ((Ir.ArrayExpr) assign.value).elements.size == 0) {
-          var vala_field_name = "_" + assign.target_name.replace("@", "");
-
-          foreach (var f in current_class.fields.values) {
-            if ((f.name == vala_field_name || f.name == assign.target_name) &&
-                f.rb_type.kind == TypeKind.ARRAY && f.rb_type.type_args.size > 0) {
-              assign.value.inferred_type = f.rb_type.copy();
-              target_type = f.rb_type.copy();
-              break;
-            }
+        var bound = scope.lookup_local(assign.target_name);
+        if (bound != null) {
+          if (assign.value is Ir.ArrayExpr || assign.value is Ir.HashExpr) {
+            assign.value.inferred_type = bound;
+          }
+          if (bound.kind == TypeKind.DYNAMIC && assign.value.cast_to == null && needs_cast(val_type, bound)) {
+            assign.value.cast_to = bound;
           }
         }
-        assign_class_ivar(assign.target_name, target_type, false);
-
         break;
 
 
 
+       case Ir.AssignTargetKind.IVAR:
+         var target_csym = current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null);
+         if (target_csym != null && assign.value is Ir.ArrayExpr &&
+             ((Ir.ArrayExpr) assign.value).elements.size == 0) {
+           var vala_field_name = "_" + assign.target_name.replace("@", "");
 
+           foreach (var f in target_csym.fields.values) {
+             if ((f.name == vala_field_name || f.name == assign.target_name) &&
+                 f.rb_type.kind == TypeKind.ARRAY && f.rb_type.type_args.size > 0) {
+               assign.value.inferred_type = f.rb_type.copy();
+               target_type = f.rb_type.copy();
+               break;
+             }
+           }
+         }
+         assign_class_ivar(assign.target_name, target_type, false);
+         break;
 
       case Ir.AssignTargetKind.CVAR:
         assign_class_ivar(assign.target_name, target_type, true);
@@ -1682,11 +1741,12 @@ vapi_pass_started = true;
     }
 
     private void assign_class_ivar (string ruby_name, RbType target_type, bool is_static) {
-      if (current_class == null) return;
+      var owner_cls = current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null);
+      if (owner_cls == null) return;
       var vala_name = is_static ? ruby_name.replace("@@", "_s_") : ruby_name.replace("@", "_");
 
       // 1. Check self & ancestors for an existing FieldDecl
-      string? cur = current_class.decl.name;
+      string? cur = owner_cls.decl.name;
       while (cur != null && symtab.classes.has_key(cur)) {
         var csym = symtab.classes[cur];
 
@@ -1697,23 +1757,24 @@ vapi_pass_started = true;
         cur = csym.decl.super_class;
       }
 
-      // 2. If not on an ancestor, record on current_class (and unify with matching attr_* property if present)
-      current_class.record_ivar(ruby_name, target_type, is_static);
+      // 2. If not on an ancestor, record on owner_cls (and unify with matching attr_* property if present)
+      owner_cls.record_ivar(ruby_name, target_type, is_static);
 
       if (!is_static) {
         var raw = ruby_name.substring(1);
-        var prop = resolve_property(current_class.decl.name, raw);
+        var prop = resolve_property(owner_cls.decl.name, raw);
 
         if (prop != null) {
           var unified = RbType.unify(prop.rb_type, target_type);
           prop.rb_type = unified;
 
-          if (current_class.fields.has_key(vala_name)) {
-            current_class.fields[vala_name].rb_type = unified;
+          if (owner_cls.fields.has_key(vala_name)) {
+            owner_cls.fields[vala_name].rb_type = unified;
           }
         }
       }
     }
+
 
     internal RbType? resolve_field_type (string start_class, string field_name) {
       string? cur = start_class;
@@ -1750,18 +1811,26 @@ vapi_pass_started = true;
 
       CoreCallInferer.singleton.analyze_block(ref ictx);
 
-      var i=-1;
+      
 
       foreach (var ci in CallInferer.inferers) {
-        i++;
         ci.infer(ref ictx);
 
         if (ictx.is_stopped && ictx.inferred != null) {
           call.inferred_type = ictx.inferred;
-          Ruby2Vala.debug(Ruby2Vala.debug_level(), "R2V", @"CallInferer: line, $(call.line) END -> [$(call.method_name)] -\nCallInferer:  $(ci.description)\nCallInferer:  -- stopped ctx non-null!\n");
           return ictx.inferred;
         }
       }
+
+      if (!ictx.is_stopped) {
+        CoreCallInferer.singleton.analyze_block(ref ictx);
+        if (ictx.is_stopped && ictx.inferred != null) {
+          call.inferred_type = ictx.inferred;
+          return ictx.inferred;
+        }
+      }
+
+
 
 
       // *CollectionsCallInferer*
@@ -1855,6 +1924,7 @@ vapi_pass_started = true;
       
       if (target != null || name == "new") {
         if (target != null) {
+          last_resolved_method = target;
           if (mark_call_resolved && name != "new") call.resolved_method = target;
 
           if (target.can_throw) {
@@ -1877,24 +1947,30 @@ vapi_pass_started = true;
     }
 
     public RbType infer_expr(Ir.Expr expr, Scope scope) {
-      if (expr is Ir.ForStmt) {
+      /*if (expr is Ir.ForStmt) {
         var f = (Ir.ForStmt) expr;
         var col_t = infer_expr(f.collection, scope);
 
         if (f.collection is Ir.RangeExpr || col_t.kind == TypeKind.RANGE) {
+          stderr.printf(@"if: Range-y -  $(col_t.class_name)\n");
           f.elem_type = RbType.int64();
         }
         else if (col_t.type_args.size > 0) {
-          f.elem_type = col_t.type_args.get(0);
+          stderr.printf(@"else if: match generator -  $(col_t.class_name)\n");
+          f.elem_type = (col_t.class_name != null && col_t.class_name.has_prefix("RubyRuntime.Generator<"))
+                        ? col_t.type_args.get(0).as_nullable()
+                        : col_t.type_args.get(0);
         }
         else {
+          stderr.printf(@"else: $(col_t.class_name)\n");
           f.elem_type = RbType.dyn();
         }
+
         var loop_scope = new Scope(scope);
         loop_scope.define_or_unify(f.var_name, f.elem_type);
         analyze_block(f.body, loop_scope, false);
         return new RbType(TypeKind.VOID);
-      }
+      }*/
 
       if (expr is Ir.KeywordArgExpr) {
         var kw = (Ir.KeywordArgExpr) expr;
@@ -2118,38 +2194,37 @@ vapi_pass_started = true;
         return y.inferred_type;
       }
 
+     if (expr is Ir.VarRefExpr) {
+       var vref = (Ir.VarRefExpr) expr;
+       var owner_cls = current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null);
 
+       if (vref.name == "self" && owner_cls != null) {
+         vref.inferred_type = new RbType(TypeKind.CLASS, owner_cls.decl.name);
+         return vref.inferred_type;
+       }
 
-      if (expr is Ir.VarRefExpr) {
-        var vref = (Ir.VarRefExpr) expr;
+       if (vref.kind == Ir.AssignTargetKind.LOCAL) {
+         vref.inferred_type = scope.lookup_local(vref.name) ?? RbType.unknown();
 
-        if (vref.name == "self" && current_class != null) {
-          vref.inferred_type = new RbType(TypeKind.CLASS, current_class.decl.name);
-          return vref.inferred_type;
-        }
+         if (vref.name == "ARGV") vref.inferred_type = RbType.vala_array_of(RbType.string());
 
-        if (vref.kind == Ir.AssignTargetKind.LOCAL) {
-          vref.inferred_type = scope.lookup_local(vref.name) ?? RbType.unknown();
+         if (vref.name == "_rb_progname") vref.inferred_type = RbType.string();
+       }
+       else if (owner_cls != null) {
+         var fname = vref.name.replace("@@", "_s_").replace("@", "_");
+         var ftype = resolve_field_type(owner_cls.decl.name, fname);
 
-          if (vref.name == "ARGV") vref.inferred_type = RbType.vala_array_of(RbType.string());
+         if (ftype == null && vref.kind == Ir.AssignTargetKind.IVAR) {
+           var prop = resolve_property(owner_cls.decl.name, vref.name.substring(1));
 
-          if (vref.name == "_rb_progname") vref.inferred_type = RbType.string();
-        }
-        else if (current_class != null) {
-          var fname = vref.name.replace("@@", "_s_").replace("@", "_");
-          var ftype = resolve_field_type(current_class.decl.name, fname);
+           if (prop != null) ftype = prop.rb_type;
+         }
+         vref.inferred_type = ftype ?? RbType.unknown();
+       }
 
-          if (ftype == null && vref.kind == Ir.AssignTargetKind.IVAR) {
-            var prop = resolve_property(current_class.decl.name, vref.name.substring(1));
+     return vref.inferred_type;
+   }
 
-            if (prop != null) ftype = prop.rb_type;
-          }
-          vref.inferred_type = ftype ?? RbType.unknown();
-        }
-
-
-        return vref.inferred_type;
-      }
 
       if (expr is Ir.NotExpr) {
         var ne = (Ir.NotExpr) expr;
@@ -2367,7 +2442,7 @@ vapi_pass_started = true;
           scope.define_or_unify(oa.target_name, val_type);
           oa.inferred_type = scope.lookup_local(oa.target_name) ?? val_type;
         }
-        else if (current_class != null) {
+        else if ((current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null)) != null) {
           bool is_static = (oa.target_kind == Ir.AssignTargetKind.CVAR);
           // Nullable backing field so `this._cache ??= val` is valid Vala
           current_class.record_ivar(oa.target_name, val_type.as_nullable(), is_static);
@@ -2427,7 +2502,7 @@ vapi_pass_started = true;
           scope.define_or_unify(ca.target_name, val_type);
           ca.inferred_type = scope.lookup_local(ca.target_name) ?? val_type;
         }
-        else if (current_class != null) {
+        else if ((current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null)) != null) {
           bool is_static = (ca.target_kind == Ir.AssignTargetKind.CVAR);
           current_class.record_ivar(ca.target_name, val_type, is_static);
           var fname = is_static
@@ -2531,9 +2606,12 @@ vapi_pass_started = true;
         var csym = resolve_class_symbol(t.class_name);
         if (csym != null && csym.decl.namespace_name != null && csym.decl.namespace_name.length > 0) {
           var copy = t.copy();
-          copy.class_name = @"$(csym.decl.namespace_name).$(csym.decl.name)";
+          copy.class_name = csym.decl.name.contains(".")
+                            ? csym.decl.name
+                            : @"$(csym.decl.namespace_name).$(csym.decl.name)";
           return copy;
         }
+
       }
       return t;
     }
@@ -2567,6 +2645,8 @@ vapi_pass_started = true;
         }
       }
       
+      //stderr.printf("PROP_ARGS: m=%s pos=%d last_lam=%s blk_name=%s\n", target.name, pos_args.size, (pos_args.size > 0 && pos_args.get(pos_args.size - 1) is Ir.LambdaExpr) ? "YES" : "NO", target.block_param_name ?? "NULL");
+      
       // 0. If trailing positional arg is a LambdaExpr for `&block` and preceding optional params were omitted,
       // insert their default values so the lambda lands in the `&block` parameter slot (e.g. `sio.each_line { |ln| ... }`)
       if (pos_args.size > 0 && pos_args.get(pos_args.size - 1) is Ir.LambdaExpr && target.block_param_name != null) {
@@ -2591,8 +2671,9 @@ vapi_pass_started = true;
               } else if (pt.kind == TypeKind.BOOL) {
                 fill_expr = new Ir.LiteralExpr(pt.copy(), "false");
               } else {
-                fill_expr = new Ir.LiteralExpr(new RbType(TypeKind.NIL), "null");
+                fill_expr = new Ir.LiteralExpr(pt.is_nullable ? pt.copy() : new RbType(TypeKind.NIL), "null");
               }
+
             }
             pos_args.insert(k, fill_expr);
             if (orig_lam_idx >= 0) {
@@ -2635,9 +2716,9 @@ vapi_pass_started = true;
         }
 
 
-        if (arg is Ir.LambdaExpr && param.rb_type.class_name != null &&
-            symtab.delegates.has_key(param.rb_type.class_name)) {
-          var del_decl = symtab.delegates[param.rb_type.class_name];
+        var del_decl = (arg is Ir.LambdaExpr) ? resolve_delegate(param.rb_type.class_name) : null;
+        //stderr.printf("STEP1_DEL: i=%d param=%s cname=%s del=%s\n", i, param.name, param.rb_type.class_name ?? "NULL", del_decl != null ? "YES" : "NO");
+        if (arg is Ir.LambdaExpr && del_decl != null) {
           var lam = (Ir.LambdaExpr) arg;
           lam.expected_param_type = param.rb_type;
 
@@ -2660,6 +2741,7 @@ vapi_pass_started = true;
 
           continue;
         }
+
 
 
 
@@ -2751,14 +2833,13 @@ vapi_pass_started = true;
         }
       }
 
-      // 2b. Trailing parameters after `*rest` (such as `&block`)
+           // 2b. Trailing parameters after `*rest` (such as `&block`)
       if (rest_idx != -1 && trailing_after_rest > 0) {
         for (int t = 0; t < trailing_after_rest && (rest_end + t) < pos_args.size; t++) {
           var arg = pos_args[rest_end + t];
           var param = target.params[rest_idx + 1 + t];
-          if (arg is Ir.LambdaExpr && param.rb_type.class_name != null &&
-              symtab.delegates.has_key(param.rb_type.class_name)) {
-            var del_decl = symtab.delegates[param.rb_type.class_name];
+          var del_decl = (arg is Ir.LambdaExpr) ? resolve_delegate(param.rb_type.class_name) : null;
+          if (arg is Ir.LambdaExpr && del_decl != null) {
             var lam = (Ir.LambdaExpr) arg;
             lam.expected_param_type = param.rb_type;
             int pcount = int.min(lam.params.size, del_decl.params.size);
@@ -2772,6 +2853,7 @@ vapi_pass_started = true;
           }
         }
       }
+
 
 
       // 3. Keyword & `**kwargs` parameters (skip when calling external Vala `...` varargs)
@@ -2818,6 +2900,9 @@ vapi_pass_started = true;
         }
       }
     }
+    
+        private Ir.MethodDecl? last_resolved_method = null;
+
 
     internal ClassSymbol? resolve_class_symbol (string? raw_name) {
       if (raw_name == null || raw_name.length == 0) return null;

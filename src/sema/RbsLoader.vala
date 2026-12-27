@@ -39,8 +39,6 @@ namespace Ruby2Vala.Sema {
           pending_vala_name = null;
           continue;
         }
-        
-        
 
         if (line.has_prefix("class ")) {
           var rest = line.substring(6).strip();
@@ -164,7 +162,7 @@ namespace Ruby2Vala.Sema {
           var elem_t = parse_rbs_type(sp > 0 ? rest_t.substring(0, sp) : rest_t);
           ir_p.rb_type = RbType.array_of(elem_t);
           ir_p.is_explicit = true;
-        } else if (pstr.contains(":")) {
+        } else if (pstr.contains(":") && !pstr.contains("::")) {
           ir_p.is_keyword = true;
           int c_idx = pstr.index_of(":");
           var kw_t = parse_rbs_type(pstr.substring(c_idx + 1));
@@ -186,7 +184,7 @@ namespace Ruby2Vala.Sema {
         int blp = after_params.index_of("(", blk_start);
         int brp = after_params.index_of(")", blp > 0 ? blp : blk_start);
         if (blp >= 0 && brp > blp) {
-                    var del_name = after_params.substring(blp + 1, brp - blp - 1).strip().replace("::", ".");
+          var del_name = after_params.substring(blp + 1, brp - blp - 1).strip().replace("::", ".");
           bool del_nullable = false;
           if (del_name.has_suffix("?")) {
             del_nullable = true;
@@ -207,8 +205,6 @@ namespace Ruby2Vala.Sema {
           blk_p.rb_type.is_nullable = del_nullable;
           blk_p.is_explicit = true;
           m.block_param_name = blk_p.name;
-          //print("DELEGATE: %s\n", del_name);
-
         }
       }
     }

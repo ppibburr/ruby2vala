@@ -3,6 +3,7 @@ using Gee;
 using RubyRuntime;
 
 
+[CCode (gir_namespace = "Ruby2ValaSema", gir_version = "0.1")]
 namespace Ruby2Vala.Sema {
     public class ProcessCallInferer : CallInferer {
         public ProcessCallInferer () {

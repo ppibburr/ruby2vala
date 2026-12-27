@@ -3,6 +3,7 @@ using Gee;
 using RubyRuntime;
 
 
+[CCode (gir_namespace = "Ruby2ValaParser", gir_version = "0.1")]
 namespace Ruby2Vala.Parser {
     public class YardMeta : GLib.Object {
         protected Gee.HashMap<string, Ruby2Vala.RbType> _params;
@@ -35,6 +36,8 @@ namespace Ruby2Vala.Parser {
         public bool is_get { get { return this._is_get; } set { this._is_get = value; } }
         protected bool _is_set;
         public bool is_set { get { return this._is_set; } set { this._is_set = value; } }
+        protected bool _is_async;
+        public bool is_async { get { return this._is_async; } set { this._is_async = value; } }
 
         public YardMeta () {
             this._params = new Gee.HashMap<string, Ruby2Vala.RbType> ();
@@ -51,6 +54,7 @@ namespace Ruby2Vala.Parser {
             this.is_property = false;
             this.is_get = false;
             this.is_set = false;
+            this.is_async = false;
         }
 
 
@@ -98,90 +102,94 @@ namespace Ruby2Vala.Parser {
                             }
                         }
                     } else {
-                        if (((line == "@property") || line.has_prefix ("@property "))) {
-                              meta.is_property = true;
+                        if (((line == "@async") || line.has_prefix ("@async "))) {
+                              meta.is_async = true;
                         } else {
-                            if (((line == "@get") || line.has_prefix ("@get "))) {
-                                  meta.is_get = true;
+                            if (((line == "@property") || line.has_prefix ("@property "))) {
+                                  meta.is_property = true;
                             } else {
-                                if (((line == "@set") || line.has_prefix ("@set "))) {
-                                      meta.is_set = true;
+                                if (((line == "@get") || line.has_prefix ("@get "))) {
+                                      meta.is_get = true;
                                 } else {
-                                    if (((line == "@signal") || line.has_prefix ("@signal "))) {
-                                          meta.is_signal = true;
+                                    if (((line == "@set") || line.has_prefix ("@set "))) {
+                                          meta.is_set = true;
                                     } else {
-                                        if (((line == "@delegate") || line.has_prefix ("@delegate "))) {
-                                              meta.is_delegate = true;
-                                            if ((((int64) line.length) > 9)) {
-                                                  meta.delegate_name = ((string?) line.substring ((long) (9), (long) ((((int64) line.length) - 9))).strip ());
-                                            }
+                                        if (((line == "@signal") || line.has_prefix ("@signal "))) {
+                                              meta.is_signal = true;
                                         } else {
-                                            if (line.has_prefix ("@namespace ")) {
-                                                  meta.namespace_name = ((string?) line.substring ((long) (11), (long) ((((int64) line.length) - 11))).strip ().replace ("::", "."));
+                                            if (((line == "@delegate") || line.has_prefix ("@delegate "))) {
+                                                  meta.is_delegate = true;
+                                                if ((((int64) line.length) > 9)) {
+                                                      meta.delegate_name = ((string?) line.substring ((long) (9), (long) ((((int64) line.length) - 9))).strip ());
+                                                }
                                             } else {
-                                                if (line.has_prefix ("@return ")) {
-                                                    var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (8), (long) ((((int64) line.length) - 8))));
-                                                    if ((tstr != null)) {
-                                                          meta.return_type = ((Ruby2Vala.RbType?) Ruby2Vala.Parser.YardMeta.parse_type (((string) tstr)));
-                                                    }
+                                                if (line.has_prefix ("@namespace ")) {
+                                                      meta.namespace_name = ((string?) line.substring ((long) (11), (long) ((((int64) line.length) - 11))).strip ().replace ("::", "."));
                                                 } else {
-                                                    if (line.has_prefix ("@yield ")) {
-                                                        var rest = line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ();
-                                                        var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest);
-                                                        if (((tstr != null) && (((int64) tstr.length) > 0))) {
-                                                            var yparts = new Gee.ArrayList<string>.wrap (tstr.split (","));
-                                                            int64 y_idx = 0;
-                                                            while ((y_idx < ((int64) yparts.size))) {
-                                                                var clean = RubyRuntime.list_at (yparts, y_idx).strip ();
-                                                                if ((((int64) clean.length) > 0)) {
-                                                                    meta.yield_params.add (Ruby2Vala.Parser.YardMeta.parse_type (clean));
-                                                                }
-                                                                y_idx += 1;
-                                                            }
-                                                        }
-                                                        int64? arrow_idx = RubyRuntime.string_index (rest, "->");
-                                                        if ((arrow_idx != null)) {
-                                                            var ret_str = rest.substring ((long) ((arrow_idx + 2)), (long) (((((int64) rest.length) - arrow_idx) - 2))).strip ();
-                                                            if ((ret_str.has_prefix ("[") && ret_str.has_suffix ("]"))) {
-                                                                ret_str = ret_str.substring ((long) (1), (long) ((((int64) ret_str.length) - 2))).strip ();
-                                                            }
-                                                            if ((((int64) ret_str.length) > 0)) {
-                                                                  meta.yield_return_type = ((Ruby2Vala.RbType?) Ruby2Vala.Parser.YardMeta.parse_type (ret_str));
-                                                            }
+                                                    if (line.has_prefix ("@return ")) {
+                                                        var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (8), (long) ((((int64) line.length) - 8))));
+                                                        if ((tstr != null)) {
+                                                              meta.return_type = ((Ruby2Vala.RbType?) Ruby2Vala.Parser.YardMeta.parse_type (((string) tstr)));
                                                         }
                                                     } else {
-                                                        if (line.has_prefix ("@type ")) {
-                                                            var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (6), (long) ((((int64) line.length) - 6))));
-                                                            if ((tstr != null)) {
-                                                                  meta.var_type = ((Ruby2Vala.RbType?) Ruby2Vala.Parser.YardMeta.parse_type (((string) tstr)));
+                                                        if (line.has_prefix ("@yield ")) {
+                                                            var rest = line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ();
+                                                            var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest);
+                                                            if (((tstr != null) && (((int64) tstr.length) > 0))) {
+                                                                var yparts = new Gee.ArrayList<string>.wrap (tstr.split (","));
+                                                                int64 y_idx = 0;
+                                                                while ((y_idx < ((int64) yparts.size))) {
+                                                                    var clean = RubyRuntime.list_at (yparts, y_idx).strip ();
+                                                                    if ((((int64) clean.length) > 0)) {
+                                                                        meta.yield_params.add (Ruby2Vala.Parser.YardMeta.parse_type (clean));
+                                                                    }
+                                                                    y_idx += 1;
+                                                                }
+                                                            }
+                                                            int64? arrow_idx = RubyRuntime.string_index (rest, "->");
+                                                            if ((arrow_idx != null)) {
+                                                                var ret_str = rest.substring ((long) ((arrow_idx + 2)), (long) (((((int64) rest.length) - arrow_idx) - 2))).strip ();
+                                                                if ((ret_str.has_prefix ("[") && ret_str.has_suffix ("]"))) {
+                                                                    ret_str = ret_str.substring ((long) (1), (long) ((((int64) ret_str.length) - 2))).strip ();
+                                                                }
+                                                                if ((((int64) ret_str.length) > 0)) {
+                                                                      meta.yield_return_type = ((Ruby2Vala.RbType?) Ruby2Vala.Parser.YardMeta.parse_type (ret_str));
+                                                                }
                                                             }
                                                         } else {
-                                                            if (line.has_prefix ("@generic ")) {
-                                                                var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (9), (long) ((((int64) line.length) - 9))));
+                                                            if (line.has_prefix ("@type ")) {
+                                                                var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (6), (long) ((((int64) line.length) - 6))));
                                                                 if ((tstr != null)) {
-                                                                    var gparts = new Gee.ArrayList<string>.wrap (tstr.split (","));
-                                                                    int64 g_idx = 0;
-                                                                    while ((g_idx < ((int64) gparts.size))) {
-                                                                        var clean = RubyRuntime.list_at (gparts, g_idx).strip ();
-                                                                        if (((((int64) clean.length) > 0) && (!(meta.generic_params.contains (clean))))) {
-                                                                            meta.generic_params.add (clean);
-                                                                        }
-                                                                        g_idx += 1;
-                                                                    }
+                                                                      meta.var_type = ((Ruby2Vala.RbType?) Ruby2Vala.Parser.YardMeta.parse_type (((string) tstr)));
                                                                 }
                                                             } else {
-                                                                if (((line == "@override") || line.has_prefix ("@override "))) {
-                                                                      meta.is_override = true;
-                                                                } else {
-                                                                    if (line.has_prefix ("@method ")) {
-                                                                        var mname = line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ();
-                                                                        if (mname.has_prefix ("::")) {
-                                                                            mname = mname.substring ((long) (2), (long) ((((int64) mname.length) - 2)));
+                                                                if (line.has_prefix ("@generic ")) {
+                                                                    var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (9), (long) ((((int64) line.length) - 9))));
+                                                                    if ((tstr != null)) {
+                                                                        var gparts = new Gee.ArrayList<string>.wrap (tstr.split (","));
+                                                                        int64 g_idx = 0;
+                                                                        while ((g_idx < ((int64) gparts.size))) {
+                                                                            var clean = RubyRuntime.list_at (gparts, g_idx).strip ();
+                                                                            if (((((int64) clean.length) > 0) && (!(meta.generic_params.contains (clean))))) {
+                                                                                meta.generic_params.add (clean);
+                                                                            }
+                                                                            g_idx += 1;
                                                                         }
-                                                                          meta.method_decl_name = ((string?) mname);
+                                                                    }
+                                                                } else {
+                                                                    if (((line == "@override") || line.has_prefix ("@override "))) {
+                                                                          meta.is_override = true;
                                                                     } else {
-                                                                        if (((line == "@abstract") || line.has_prefix ("@abstract "))) {
-                                                                              meta.is_abstract = true;
+                                                                        if (line.has_prefix ("@method ")) {
+                                                                            var mname = line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ();
+                                                                            if (mname.has_prefix ("::")) {
+                                                                                mname = mname.substring ((long) (2), (long) ((((int64) mname.length) - 2)));
+                                                                            }
+                                                                              meta.method_decl_name = ((string?) mname);
+                                                                        } else {
+                                                                            if (((line == "@abstract") || line.has_prefix ("@abstract "))) {
+                                                                                  meta.is_abstract = true;
+                                                                            }
                                                                         }
                                                                     }
                                                                 }

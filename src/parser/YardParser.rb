@@ -40,6 +40,9 @@ class YardMeta < GLib::Object
   attr_accessor :is_get
   # @type [Boolean]
   attr_accessor :is_set
+  # @type [Boolean]
+  attr_accessor :is_async
+
   
 
   def initialize
@@ -50,15 +53,16 @@ class YardMeta < GLib::Object
 
     # @type [Array<String>]
     @generic_params = []
-    @yield_params = []
-    @is_gobject = false
+    @yield_params   = []
+    @is_gobject  = false
     @is_abstract = false
-    @is_signal = false
+    @is_signal   = false
     @is_delegate = false
     @is_override = false
     @is_property = false
-    @is_get = false
-    @is_set = false
+    @is_get   = false
+    @is_set   = false
+    @is_async = false
 
   end
 
@@ -109,6 +113,9 @@ class YardMeta < GLib::Object
             end
           end
         end
+      
+      elsif line == "@async" || line.start_with?("@async ")
+        meta.is_async = true
 
       elsif line == "@property" || line.start_with?("@property ")
         meta.is_property = true

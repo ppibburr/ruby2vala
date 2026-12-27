@@ -158,3 +158,18 @@ All stdlib modules are written in Ruby, compiled to native shared libraries (`li
    - Multi-target unpacking in block args (`each_pair { |(k, v)| ... }`, `each_with_index { |(item, i)| ... }`).
 4. **First-Class Method Variables**:
    - Full `MethodInvoker<T>` / delegate binding for `m = method(:foo)` and `bound = obj.method(:bar)` with `.call`, `.arity`, and `.receiver`.
+
+## QoL & Technical Debt Backlog
+
+### 1. Temporary Hacks & Workarounds to Clean Up Later
+* **`stdlib/rack.rb` (`Response#body_text`)**: Uses a raw `<<~VALA` `GLib.StringBuilder` loop instead of `@body.join("")` because `CollectionCallEmitter` currently emits `string.joinv("", list.to_array())`—which breaks on `Gee.ArrayList<string>.to_array()` since Gee arrays are length-counted, not `null`-terminated.
+* **`stdlib/rack.rb` (`Response.from_rack`)**: Uses a single-line `<<~VALA` block inspecting `((Gee.Map) obj).value_type == typeof(string)` and `((Gee.List) obj).element_type == typeof(string)` to safely unbox both homogeneous (`Gee.HashMap<string, string>` / `Gee.ArrayList<string>`) and dynamic (`RbValue`) Rack tuples without pointer-aliasing crashes.
+* **`stdlib/webrick.rb` (`HTTPServer#mount_rack` / `#mount_proc` / `#start`)**: Uses single-line `<<~VALA` blocks for `Soup.Server.add_handler` and `GLib.InetAddress` until multi-line `<<~VALA` blocks inside methods and `Soup.Server.add_handler` delegate callbacks work natively in pure Ruby.
+* **`test/stdlib/test_webrick_rack.rb` (`/inline` route)**: Uses `# @type [String?]` on `p = env["PATH_INFO"]` so pass 1 knows `p` is `String?` before lambda parameter propagation runs.
+
+### 2. Compiler QoL Improvements
+1. **`Gee.ArrayList<string>#join(sep)` in `CollectionCallEmitter`**: Emit a `GLib.StringBuilder` loop instead of `string.joinv(sep, list.to_array())` so `.join` works safely on non-null-terminated Gee arrays.
+2. **Multi-line `<<~VALA` inside methods (`PrismLoader.vala`)**: Lower multi-line `<<~VALA` heredocs inside method bodies to `Ir.InlineValaStmt` (matching single-line `<<~VALA`) instead of `InterpolatedStringExpr`.
+3. **Pass-1 lambda parameter type propagation (`TypeAnalyzer.vala`)**: Propagate delegate parameter types (`env` -> `Hash<String, String>`) into trailing `{ |env| ... }` blocks *before* analyzing the lambda body on Pass 1, eliminating the need for `# @type` hints on variables derived from block parameters.
+4. **Heredoc-safe `RbsEmitter` (`RbsEmitter.vala`)**: Ensure `RbsEmitter` emits concrete delegate return types (`?{ (Ruby::Rack::HandlerFunc?) -> Dynamic }`) instead of `-> void` when a parameter is a named `TypeKind.DELEGATE`.
+5. **Runtime `RbValue.from_tuple(...)` helper (`RubyRuntime.vala`)**: Move tuple coercion (`[status, headers, body]`) into a clean runtime helper on `RbValue` or `RubyRuntime` so stdlib libraries don't need inline Gee `element_type` / `value_type` inspection.

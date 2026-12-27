@@ -105,6 +105,10 @@ task :build do
   build_runtime
 end
 
+task :runtime do
+  build_runtime
+end
+
 desc "Build core and explicit stdlib shared libraries"
 task :stdlib => [:build] do
   %w[stdlib/file.rb stdlib/dir.rb stdlib/time.rb stdlib/stringio.rb stdlib/base64.rb stdlib/csv.rb].each do |lib_rb|
@@ -398,4 +402,27 @@ end
 task :tar => [:declutter] do
   x = "tar --exclude='*.txt' --exclude='*.log' --exclude='*.gz' --exclude='*.rb' --exclude='*.vala' --exclude='./backup/' -czf ../ruby2vala-$(date +%Y%m%d)_$(date +%M)_$(date +%s).tar.gz ."
   sh x
+end
+
+task :binx do
+  args = ARGV.drop(1)
+  
+  # Register each argument as a blank task so Rake doesn't raise an error
+  args.each { |arg| task arg.to_sym do ; end }
+
+  run = args.index("run") || args.index("e")
+  args.delete_at run if run
+
+  begin
+    FileUtils.mkdir_p(File.expand_path(ENV['R2V_BIN_PATH']||="~/.local/bin/r2v_bin"))
+  rescue Errno::EEXIST => e
+  end
+
+  s = args.last
+  o = File.basename(s.gsub(/\.rb$/, ""))
+  o = File.join(File.expand_path(ENV['R2V_BIN_PATH']), o)
+  
+  sh "./build/ruby2vala build #{s} -o #{o}"
+  
+  sh o if run
 end

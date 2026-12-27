@@ -1,13 +1,15 @@
 namespace RubyRuntime {
 
   public class RbValue {
-    private enum Tag { NIL, INT, FLOAT, BOOL, STRING, OBJECT }
+    private enum Tag { NIL, INT, FLOAT, BOOL, STRING, OBJECT, INSTANCE }
     private Tag _tag = Tag.NIL;
     private int64 _i;
     private double _f;
     private bool _b;
     private string? _s;
     private Object? _obj;
+    private BasicObjectInstance? _inst;
+
 
     public RbValue () {
       _tag = Tag.NIL;
@@ -24,6 +26,7 @@ namespace RubyRuntime {
       }
       if (a.is_bool () && b.is_bool ()) return a.to_b () == b.to_b ();
       if (a.is_string () && b.is_string ()) return a.to_s () == b.to_s ();
+      if (a.is_instance () || b.is_instance ()) return a.as_instance () == b.as_instance ();
       return a.as_object () == b.as_object ();
     }
 
@@ -53,8 +56,23 @@ namespace RubyRuntime {
       }
     }
 
+    public RbValue.from_instance (BasicObjectInstance? v) {
+      if (v == null) {
+        _tag = Tag.NIL;
+      } else {
+        _tag = Tag.INSTANCE;
+        _inst = v;
+      }
+    }
+
+    public BasicObjectInstance? as_instance () {
+      return _inst;
+    }
+
     public bool is_nil () {
-      return _tag == Tag.NIL || (_tag == Tag.OBJECT && _obj == null);
+      return _tag == Tag.NIL ||
+             (_tag == Tag.OBJECT && _obj == null) ||
+             (_tag == Tag.INSTANCE && _inst == null);
     }
 
     public bool is_int () {
@@ -77,10 +95,15 @@ namespace RubyRuntime {
       return _tag == Tag.OBJECT && _obj != null;
     }
 
+    public bool is_instance () {
+      return _tag == Tag.INSTANCE && _inst != null;
+    }
+
     public bool to_b () {
       if (_tag == Tag.NIL) return false;
       if (_tag == Tag.BOOL) return _b;
       if (_tag == Tag.OBJECT) return _obj != null;
+      if (_tag == Tag.INSTANCE) return _inst != null;
       return true;
     }
 
@@ -93,7 +116,6 @@ namespace RubyRuntime {
     public Object? as_object () {
       return _obj;
     }
-
 
     // Standard Ruby #to_xxx coercions
     public int64 to_i () {
@@ -120,8 +142,10 @@ namespace RubyRuntime {
 
       case Tag.STRING: return _s ?? "";
 
-      default:         return _obj != null ? _obj.get_type ().name() : "";
-
+      default:
+        if (_obj != null) return _obj.get_type ().name ();
+        if (_inst != null) return GLib.Type.from_instance (_inst).name ();
+        return "";
       }
     }
 
@@ -145,7 +169,7 @@ namespace RubyRuntime {
       return _tag == Tag.FLOAT ? _f : (double) to_i();
     }
     
-       public RbValue @get (RbValue key) {
+    public RbValue @get (RbValue key) {
       if (_tag == Tag.OBJECT && _obj != null) {
         if (key.is_int ()) {
           int idx = (int) key.to_i ();
@@ -209,9 +233,5 @@ namespace RubyRuntime {
       }
       return new RbValue ();
     }
-
-
-
-
   }
 }

@@ -36,11 +36,15 @@ namespace Ruby2Vala.Sema {
             rp.rb_type = RbType.array_of(RbType.dyn());
             lam.params.add(rp);
           }
-
+         // stderr.printf("LAMBDA_RET_TO_KEEP_GREP_PATTERN_RET: call.method_name: %s - call.resolved_method.name: %s\n", call.method_name, call.resolved_method.name);
           lam.body = call.iterator_block;
           lam.inferred_type = RbType.unknown();
           call.args.add(lam);
           call.iterator_block = null;
+          if (call.resolved_method != null) {
+            ctx.analyzer.propagate_call_args_list(call.args, call.resolved_method);
+          }
+
         }
 
         // NO CTX.STOP!

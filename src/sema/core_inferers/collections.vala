@@ -12,6 +12,8 @@ namespace Ruby2Vala.Sema {
 
         var recv_type = ctx.recv_type;
         var call = ctx.call;
+        
+        if (is_enumerable_object(recv_type)) return;
 
         // 4b. `.contains` / `.include?` on generic Gee.* classes (e.g. Gee.HashSet<string>)
         if (recv_type != null && recv_type.kind == TypeKind.CLASS &&

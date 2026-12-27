@@ -340,6 +340,8 @@ namespace Ruby2Vala.Parser {
       m.is_signal = meta.is_signal;
       m.is_delegate = meta.is_delegate;
       m.is_override = meta.is_override;
+      m.is_async = meta.is_async;
+
 
       m.generic_params.add_all(meta.generic_params);
 
@@ -543,10 +545,85 @@ namespace Ruby2Vala.Parser {
         bp.rb_type = RbType.dyn();
         m.params.add(bp);
       }
+    
 
-
-      return m;
+    if ( m.body != null) {
+      if (!m.is_async && block_uses_defer(m.body)) {
+          m.is_async = true;
+      }
     }
+
+
+    return m;
+    }
+
+    private bool block_uses_defer (Ir.Block? b) {
+      if (b == null) return false;
+      foreach (var s in b.statements) {
+        if (stmt_uses_defer(s)) return true;
+      }
+      return false;
+    }
+
+    private bool stmt_uses_defer (Ir.Stmt? s) {
+      if (s == null) return false;
+      if (s is Ir.ExprStmt) return expr_uses_defer(((Ir.ExprStmt) s).expr);
+      if (s is Ir.ReturnStmt) return expr_uses_defer(((Ir.ReturnStmt) s).value);
+      if (s is Ir.AssignStmt) return expr_uses_defer(((Ir.AssignStmt) s).value);
+      if (s is Ir.IfStmt) {
+        var ifs = (Ir.IfStmt) s;
+        return expr_uses_defer(ifs.condition) || block_uses_defer(ifs.then_block) || block_uses_defer(ifs.else_block);
+      }
+      if (s is Ir.WhileStmt) {
+        var ws = (Ir.WhileStmt) s;
+        return expr_uses_defer(ws.condition) || block_uses_defer(ws.body);
+      }
+      if (s is Ir.CaseStmt) {
+        var cs = (Ir.CaseStmt) s;
+        if (expr_uses_defer(cs.subject)) return true;
+        foreach (var br in cs.branches) {
+          if (block_uses_defer(br.body)) return true;
+        }
+        return block_uses_defer(cs.else_block);
+      }
+      if (s is Ir.ForStmt) {
+        var fs = (Ir.ForStmt) s;
+        return expr_uses_defer(fs.collection) || block_uses_defer(fs.body);
+      }
+      if (s is Ir.BeginRescueStmt) {
+        var br = (Ir.BeginRescueStmt) s;
+        if (block_uses_defer(br.try_block)) return true;
+        foreach (var rc in br.rescues) {
+          if (block_uses_defer(rc.body)) return true;
+        }
+        return block_uses_defer(br.ensure_block);
+      }
+      return false;
+    }
+
+    private bool expr_uses_defer (Ir.Expr? e) {
+      if (e == null) return false;
+      if (e is Ir.DeferExpr) return true;
+      if (e is Ir.CallExpr) {
+        var c = (Ir.CallExpr) e;
+        if (expr_uses_defer(c.receiver)) return true;
+        foreach (var arg in c.args) {
+          if (expr_uses_defer(arg)) return true;
+        }
+        return false;
+      }
+      if (e is Ir.BinaryExpr) {
+        var b = (Ir.BinaryExpr) e;
+        return expr_uses_defer(b.left) || expr_uses_defer(b.right);
+      }
+      if (e is Ir.NotExpr) return expr_uses_defer(((Ir.NotExpr) e).inner);
+      if (e is Ir.TernaryExpr) {
+        var t = (Ir.TernaryExpr) e;
+        return expr_uses_defer(t.cond) || expr_uses_defer(t.true_expr) || expr_uses_defer(t.false_expr);
+      }
+      return false;
+    }
+
 
     private bool block_uses_yield_or_block_given (Ir.Block? blk) {
       if (blk == null) return false;
@@ -1352,6 +1429,29 @@ if (meta.var_type != null) {
           }
         }
       }
+
+       // 0. `defer` / `defer bar(...)` -> Ir.DeferExpr (`yield;` / `yield bar(...);`)
+       if (call.receiver == null && call.method_name == "defer" && call.iterator_block == null) {
+         var d = new Ir.DeferExpr();
+         d.line = call.line;
+         if (call.args.size == 1) {
+           d.target = call.args.get(0);
+         } else if (call.args.size > 1) {
+           throw new GLib.IOError.INVALID_DATA(@"$(current_file_path):$(call.line): error: `defer` accepts at most 1 call expression");
+         }
+         d.inferred_type = RbType.unknown();
+         return d;
+       }
+       
+     // 0b. `await async_call(...)` -> Ir.AwaitExpr
+     if (call.receiver == null && call.method_name == "await" && call.args.size == 1 && call.iterator_block == null) {
+       var aw = new Ir.AwaitExpr();
+       aw.line = call.line;
+       aw.target = call.args.get(0);
+       aw.inferred_type = RbType.unknown();
+       return aw;
+     }
+         
 
 
       // 1. Method(:foo) / method(:foo) / obj.method(:foo) -> Ir.MethodRefExpr

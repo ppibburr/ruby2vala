@@ -102,12 +102,22 @@ namespace Ruby2Vala.Codegen {
 
         // Constructor ClassName.new(...) -> new ClassName(...)
         if (call.receiver is Ir.VarRefExpr) {
+
+          
           var raw_name = ((Ir.VarRefExpr) call.receiver).name;
           var csym = emitter.symtab.classes.has_key(raw_name) ? emitter.symtab.classes[raw_name] : null;
           var cls_name = emitter.qualify_class_name(raw_name);
 
+
+
+
           if (call.method_name == "new") {
             var args = emitter.emit_call_arg_list(call);
+            
+            if (cls_name == "GLib.Object" && call.method_name == "new") {
+              return ctx.stop(@"GLib.Object.new ($args)");
+            }
+            
             var emit_cls = (call.inferred_type.kind == TypeKind.CLASS &&
                             call.inferred_type.class_name != null &&
                             call.inferred_type.class_name.contains("<"))
@@ -182,9 +192,11 @@ namespace Ruby2Vala.Codegen {
             if (rkind == TypeKind.STRING) return ctx.stop(rcode);
             if (rkind == TypeKind.INT || rkind == TypeKind.FLOAT || rkind == TypeKind.BOOL) return ctx.stop(@"$rcode.to_string ()");
             if (rkind == TypeKind.DYNAMIC) return ctx.stop(@"$rcode.to_s ()");
+            if (call.receiver != null && call.receiver.inferred_type.class_name == "GLib.Error") return ctx.stop(@"$rcode.message");
           }
 
-                    if (call.method_name == "to_i") {
+          if (call.method_name == "to_i") {
+
             if (rkind == TypeKind.INT) return ctx.stop(rcode);
             if (rkind == TypeKind.FLOAT) return ctx.stop(@"((int64) $rcode)");
             if (rkind == TypeKind.STRING) return ctx.stop(@"int64.parse ($rcode)");

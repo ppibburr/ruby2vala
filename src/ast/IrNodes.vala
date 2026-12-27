@@ -176,8 +176,15 @@ namespace Ruby2Vala.Ir {
     }
 
   }
+  
+  public class AwaitExpr : Expr {
+    public Expr target { get; set; }   // CallExpr (e.g., `file.load_contents_async(...)` or `method(:async1).call(...)`)
+  }
+    
 
-
+  public class DeferExpr : Expr {
+    public Expr? target { get; set; }   // null for bare `defer`, or CallExpr for `defer bar(...)`
+  }
 
   public class MethodDecl : Node {
     public bool has_varargs { get; set; default = false; }
@@ -186,7 +193,7 @@ namespace Ruby2Vala.Ir {
     public bool is_setter { get; set; default = false; }
     public Gee.ArrayList<RbType> yield_params { get; set; default = new Gee.ArrayList<RbType>(); }
     public RbType? yield_return_type { get; set; default = null; }
-
+    public bool is_async { get; set; default = false; }
     public string? namespace_name { get; set; }
     private string? _emit_name = null;
     public string? emit_name { owned get {return escape_vala_ident(_emit_name ?? name);} set {this._emit_name = value;} }
@@ -197,6 +204,7 @@ namespace Ruby2Vala.Ir {
         return Sema.sanitize_rb_ident(name);
       }
     }
+    
     public bool is_static { get; set; }          // def self.foo
     public bool is_constructor { get; set; }     // def initialize
     public bool return_explicit { get; set; }    // True if # @return was provided

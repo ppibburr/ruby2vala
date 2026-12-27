@@ -82,6 +82,7 @@ public class R2V {
         new Ruby2Vala.Sema.HashCallInferer ();
         new Ruby2Vala.Sema.LastArgLambdaInjectionCallInferer ();
         new Ruby2Vala.Sema.LoopCallInferer ();
+        new Ruby2Vala.AsyncLanguageFeature ();
         new Ruby2Vala.MethodLanguageFeature ();
         new Ruby2Vala.Sema.PropertyCallInferer ();
         new Ruby2Vala.Sema.ClassAsReceiverCallInferer ();
@@ -318,9 +319,13 @@ public class R2V {
                 valac_cmd.add ("--pkg");
                 valac_cmd.add (vstem);
             } else {
-                external_pkgs.add (pkg);
-                valac_cmd.add ("--pkg");
-                valac_cmd.add (pkg);
+                if (pkg.has_suffix (".vala")) {
+                    valac_cmd.add (pkg);
+                } else {
+                    external_pkgs.add (pkg);
+                    valac_cmd.add ("--pkg");
+                    valac_cmd.add (pkg);
+                }
             }
             p_idx += 1;
         }
@@ -329,7 +334,7 @@ public class R2V {
         var gir_path = "";
         var typelib_path = "";
         if (this._is_lib) {
-            var ns_name = resolve_gir_namespace (program, stem);
+            var ns_name = resolve_gir_namespace (program, stem).replace (".", "");
             gir_name = (ns_name + "-0.1.gir");
             gir_path = GLib.Path.build_filename (out_dir, gir_name);
             typelib_path = GLib.Path.build_filename (out_dir, (ns_name + "-0.1.typelib"));
@@ -529,14 +534,23 @@ public class R2V {
 
 }
 
-public static int main (string[] args) {
-    RubyRuntime.init(args);
-    try {
-        var c = new R2V ();
-        c.run ();
-    } catch (GLib.Error _err) {
-        stderr.printf ("%s: %s\n", RubyRuntime._program_ ?? "ruby2vala", _err.message);
-        return 1;
+public class R2VMain : GLib.Object {
+    public static R2VMain instance;
+
+    public int run (string[] args) {
+        RubyRuntime.init(args);
+        try {
+            var c = new R2V ();
+            c.run ();
+        } catch (GLib.Error _err) {
+            stderr.printf ("%s: %s\n", RubyRuntime._program_ ?? "ruby2vala", _err.message);
+            return 1;
+        }
+        return 0;
     }
-    return 0;
+
+    public static int main (string[] args) {
+        instance = new R2VMain ();
+        return instance.run (args);
+    }
 }

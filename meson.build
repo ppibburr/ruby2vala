@@ -68,6 +68,7 @@ sources = files(
   'src/parser/core_lowerers/exception_lowerer.vala',
   'src/parser/core_lowerers/range_for.vala',
   'src/parser/core_lowerers/regex_globals.vala',
+  'src/language_features/async.vala',
   'src/language_features/cast.vala',
   'src/language_features/exception_feature.vala',
   'src/language_features/file_test.vala',

@@ -1,3 +1,15 @@
+namespace Ruby2Vala {
+    internal static bool is_enumerable_object (RbType? t) {
+      if (t == null || t.kind != TypeKind.CLASS || t.class_name == null) return false;
+      return t.class_name.has_prefix("RubyRuntime.Generator<") ||
+             t.class_name.has_prefix("RubyRuntime.Enumerator<") ||
+             t.class_name.has_prefix("RubyRuntime.Enumerable<") ||
+             t.class_name.has_prefix("RubyRuntime.ObjectEnumerable<") ||
+             t.class_name.has_prefix("RubyRuntime.EnumerableImplementor<") ||
+             t.class_name.has_prefix("RubyRuntime.ObjectInstanceEnumerable<");
+    }  
+}
+
 namespace Ruby2Vala.Codegen {
   public class CollectionCallEmitter : ValaEmitter.CallEmitter {
     private int _find_id = 0;
@@ -12,7 +24,9 @@ namespace Ruby2Vala.Codegen {
         var rkind   = ctx.rkind;
         var emitter = ctx.emitter;
         var rcode   = ctx.rcode;
-
+        
+        if (is_enumerable_object(ctx.call.receiver.inferred_type)) return ctx.emitted;
+        
         if (rkind == TypeKind.UNKNOWN && rcode != "ENV" &&
             !(call.receiver is Ir.VarRefExpr && emitter.symtab.classes.has_key(rcode))) {
           if (call.method_name == "<<" && call.args.size == 1) {

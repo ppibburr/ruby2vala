@@ -217,19 +217,25 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
       return(prop != null && prop.has_getter && prop.has_setter);
     }
 
-    private string format_target_var (Ir.AssignTargetKind kind, string ruby_name) {
-      if (kind == Ir.AssignTargetKind.IVAR) {
-        var raw = ruby_name.substring(1);
-        return is_auto_accessor_property(current_class, raw)
-               ? @"this.$raw"
-               : @"this._$raw";
-      }
+   internal bool in_r2v_main_run = false;
 
-      if (kind == Ir.AssignTargetKind.CVAR) {
-        return "_s_" + ruby_name.substring(2);
-      }
-      return escape_vala_ident(ruby_name);
-    }
+   private string format_target_var (Ir.AssignTargetKind kind, string ruby_name) {
+     if (kind == Ir.AssignTargetKind.IVAR) {
+       var raw = ruby_name.substring(1);
+       if (current_class == null) {
+         return in_r2v_main_run ? @"this._$raw" : @"R2VMain.instance._$raw";
+       }
+       return is_auto_accessor_property(current_class, raw)
+              ? @"this.$raw"
+              : @"this._$raw";
+     }
+
+     if (kind == Ir.AssignTargetKind.CVAR) {
+       return "_s_" + ruby_name.substring(2);
+     }
+     return escape_vala_ident(ruby_name);
+   }
+
 
     internal string qualify_class_name (string name) {
       if (!name.contains(".") && symtab.classes.has_key(name)) {
@@ -241,8 +247,73 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
       }
       return name;
     }
+    
+   internal string render_async_helper_body (string func_name, string param_decl, Ir.Block body, string gen_var) {
+     var saved_sb = sb;
+     var saved_pre = pre_stmts;
+     int saved_indent = indent_level;
+     var prev_in_closure = in_closure_body;
+     var prev_ret_type = closure_return_type;
+     var prev_map = active_map_out_var;
+     var prev_sel = active_select_out_var;
+
+     in_closure_body = false;
+     closure_return_type = new RbType(TypeKind.VOID);
+     active_map_out_var = null;
+     active_select_out_var = null;
+
+     sb = new StringBuilder();
+     pre_stmts = new Gee.ArrayList<string> ();
+     indent_level = 0;
+
+     emit_line(@"public static async void $func_name ($param_decl) {");
+     indent_level++;
+     emit_line("try {");
+     indent_level++;
+
+     emit_stmt_list(body.statements);
+
+     indent_level--;
+     emit_line("} catch (GLib.Error _e) {");
+     indent_level++;
+     emit_line(@"$gen_var.fail (_e);");
+     indent_level--;
+     emit_line("} finally {");
+     indent_level++;
+     emit_line(@"$gen_var.finish ();");
+     indent_level--;
+     emit_line("}");
+     indent_level--;
+     emit_line("}");
+
+     var result = sb.str;
+
+     sb = saved_sb;
+     pre_stmts = saved_pre;
+     indent_level = saved_indent;
+     in_closure_body = prev_in_closure;
+     closure_return_type = prev_ret_type;
+     active_map_out_var = prev_map;
+     active_select_out_var = prev_sel;
+
+     return result;
+   }
+      
+    private Gee.HashSet<string> emitted_gir_namespaces = new Gee.HashSet<string> ();
+
+    private void emit_namespace_open (string ns) {
+      if (ns.contains(".") && !emitted_gir_namespaces.contains(ns)) {
+        emitted_gir_namespaces.add(ns);
+        var gir_ns = ns.replace(".", "");
+        emit_line(@"[CCode (gir_namespace = \"$gir_ns\", gir_version = \"0.1\")]");
+      }
+      emit_line(@"namespace $ns {");
+      indent_level++;
+    }
+      
 
     public string emit (Ir.Program program) {
+      extra_top_level_defs.clear();
       sb.erase();
       indent_level = 0;
       temp_counter = 0;
@@ -254,14 +325,16 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
       emit_line("using RubyRuntime;");
       bool has_ruby_ns = false;
       foreach (var entry in symtab.classes.entries) {
-        if (entry.value.decl.namespace_name == "Ruby") {
+        var ns = entry.value.decl.namespace_name;
+        if (ns == "Ruby" || (ns != null && ns.has_prefix("Ruby."))) {
           has_ruby_ns = true;
           break;
         }
       }
-      if (Environment.get_variable("LEAN") != "1") {
+      if (has_ruby_ns && Environment.get_variable("LEAN") != "1") {
         emit_line("using Ruby;");
       }
+
 
 
       emit_line("");
@@ -284,7 +357,7 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
 
       emit_line("");
 
-      // 0. Emit Delegates inside their namespace (or at top-level if none)
+      // 0. Emit Delegates inside their namespace (or at top-level if none) [line 348]
       foreach (var gm in program.top_level_methods) {
         if (!gm.is_delegate || gm.is_external) continue;
         var param_strs = new Gee.ArrayList<string> ();
@@ -298,12 +371,12 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
         string del_line = @"public delegate $(gm.return_type.to_vala_type ()) $del_name ($(string.joinv (", ", param_strs.to_array ())))$del_throws;";
 
         if (gm.namespace_name != null && gm.namespace_name.length > 0) {
-          emit_line(@"namespace $(gm.namespace_name) {");
-          indent_level++;
+          emit_namespace_open(gm.namespace_name);
           emit_line(del_line);
           indent_level--;
           emit_line("}");
         }
+
         else {
           emit_line(del_line);
         }
@@ -322,12 +395,13 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
         if (gm.is_delegate) continue;
 
         if (gm.namespace_name != null && gm.namespace_name.length > 0) {
-          emit_line(@"namespace $(gm.namespace_name) {");
-          indent_level++;
+
+          emit_namespace_open(gm.namespace_name);
           emit_method(gm, true);
           indent_level--;
           emit_line("}");
         }
+
         else {
           emit_method(gm, true);
         }
@@ -339,28 +413,69 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
         emit_line(il);
       }
 
-      // 3. Emit main() only if entry file has top-level executable statements
-     if (program.is_entry_file && program.main_stmts.size > 0) {
-       emit_line("public static int main (string[] args) {");
-       indent_level++;
-       emit_line("RubyRuntime.init(args);");
-       emit_line("try {");
-       indent_level++;
+   // 3. Emit R2VMain wrapper when entry file has top-level executable statements
+   if (program.is_entry_file && program.main_stmts.size > 0) {
+     var saved_sb = sb;
+     sb = new StringBuilder();
 
-       foreach (var stmt in program.main_stmts) {
-         emit_stmt(stmt);
+     emit_line("public class R2VMain : GLib.Object {");
+     indent_level++;
+     emit_line("public static R2VMain instance;");
+
+     if (symtab.classes.has_key("R2VMain")) {
+       foreach (var field in symtab.classes["R2VMain"].decl.fields) {
+         var ft = field.rb_type.to_vala_type();
+         emit_line(@"public $ft $(field.name);");
        }
-       indent_level--;
-       emit_line("} catch (GLib.Error _err) {");
-       indent_level++;
-       emit_line("stderr.printf (\"%s: %s\\n\", RubyRuntime._program_ ?? \"ruby2vala\", _err.message);");
-       emit_line("return 1;");
-       indent_level--;
-       emit_line("}");
-       emit_line("return 0;");
-       indent_level--;
-       emit_line("}");
      }
+     emit_line("");
+     emit_line("public int run (string[] args) {");
+     indent_level++;
+     emit_line("RubyRuntime.init(args);");
+     emit_line("try {");
+     indent_level++;
+
+     in_r2v_main_run = true;
+     emit_stmt_list(program.main_stmts);
+     in_r2v_main_run = false;
+
+     indent_level--;
+     emit_line("} catch (GLib.Error _err) {");
+     indent_level++;
+     emit_line("stderr.printf (\"%s: %s\\n\", RubyRuntime._program_ ?? \"ruby2vala\", _err.message);");
+     emit_line("return 1;");
+     indent_level--;
+     emit_line("}");
+     emit_line("return 0;");
+     indent_level--;
+     emit_line("}");
+     emit_line("");
+     emit_line("public static int main (string[] args) {");
+     indent_level++;
+     emit_line("instance = new R2VMain ();");
+     emit_line("return instance.run (args);");
+     indent_level--;
+     emit_line("}");
+
+     indent_level--;
+     emit_line("}");
+
+     var main_str = sb.str;
+     sb = saved_sb;
+
+     foreach (var def in extra_top_level_defs) {
+       emit_line(def);
+       emit_line("");
+     }
+     sb.append(main_str);
+   } else {
+     foreach (var def in extra_top_level_defs) {
+       emit_line(def);
+       emit_line("");
+     }
+   }
+
+
 
 
       return sb.str;
@@ -386,14 +501,51 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
     }
 
 
+    private bool is_fundamental_instance (RbType t) {
+      if (t.kind != TypeKind.CLASS || t.class_name == null) return false;
+      string? cur = t.class_name;
+      int depth = 0;
+      while (cur != null && depth < 16) {
+        if (cur == "BasicObjectInstance" || cur == "RubyRuntime.BasicObjectInstance" ||
+            cur == "ObjectInstance" || cur == "RubyRuntime.ObjectInstance") {
+          return true;
+        }
+        if (cur == "GLib.Object" || cur == "Object" ||
+            cur == "RubyFullObject" || cur == "RubyRuntime.RubyFullObject") {
+          return false;
+        }
+        Sema.ClassSymbol? csym = symtab.classes.has_key(cur) ? symtab.classes[cur] : null;
+        if (csym == null && !cur.contains(".")) {
+          var suffix = @".$cur";
+          foreach (var cand in symtab.classes.values) {
+            if (cand.decl.name.has_suffix(suffix)) {
+              csym = cand;
+              break;
+            }
+          }
+        }
+        if (csym == null) break;
+        foreach (var iface in csym.decl.interfaces) {
+          if (iface == "RubyRuntime.ObjectInstance" || iface == "ObjectInstance" ||
+              iface == "RubyRuntime.BasicObjectInstance" || iface == "BasicObjectInstance") {
+            return true;
+          }
+        }
+        cur = csym.decl.super_class;
+        depth++;
+      }
+      return false;
+    }
+
+
+
     private void emit_class (Ir.ClassDecl cls) {
       current_class = cls;
 
       bool has_ns = (cls.namespace_name != null && cls.namespace_name.length > 0);
 
       if (has_ns) {
-        emit_line(@"namespace $(cls.namespace_name) {");
-        indent_level++;
+        emit_namespace_open(cls.namespace_name);
       }
 
       // Vala's GType generator requires >= 3 characters for C type prefixes.
@@ -867,7 +1019,7 @@ current_class = null;
       var prev_method = current_method;
       current_method = m;
 
-            // 1. Visibility & Modifiers
+      // 1. Visibility & Modifiers
       string vis = "public ";
       string mods = "";
 
@@ -896,6 +1048,8 @@ current_class = null;
           mods = "virtual ";
         }
       }
+
+      string async_kw = (!m.is_constructor && m.is_async) ? "async " : "";
 
       // 2. Method Name & Return Type
       string mname = Sema.sanitize_rb_ident(m.emit_name ?? m.name);
@@ -934,23 +1088,22 @@ current_class = null;
       // 4. Abstract / Signal / Bodyless Interface Signature vs Body
       bool has_body = (m.body != null && m.body.statements.size > 0);
       if ((is_interface && !has_body) || m.is_abstract || (m.is_signal && !has_body)) {
-        emit_line(@"$vis$mods$ret_str$mname ($params_joined)$throws_clause;");
+        emit_line(@"$vis$mods$async_kw$ret_str$mname ($params_joined)$throws_clause;");
         current_method = prev_method;
         return;
       }
-
 
       if (mname.has_suffix("=")) {
         mname = @"set_$(mname.substring (0, mname.length - 1))";
       }
 
-      emit_line(@"$vis$mods$ret_str$mname$(m_gen_suffix) ($params_joined)$throws_clause {");
+      emit_line(@"$vis$mods$async_kw$ret_str$mname$(m_gen_suffix) ($params_joined)$throws_clause {");
       indent_level++;
       last_hoisted_try_ret_var = null;
 
       if (m.body != null) {
-        foreach (var stmt in m.body.statements) {
-          emit_stmt(stmt);
+        if (m.body != null) {
+          emit_stmt_list(m.body.statements);
         }
       }
 
@@ -964,6 +1117,7 @@ current_class = null;
 
       current_method = prev_method;
     }
+
 
     private void emit_case_stmt (Ir.CaseStmt cs) {
       string? subj_var = null;
@@ -994,7 +1148,7 @@ current_class = null;
         emit_line(@"$keyword ($cond_sb) {");
         indent_level++;
 
-        foreach (var s in br.body.statements) emit_stmt(s);
+        emit_stmt_list(br.body.statements);
         indent_level--;
       }
 
@@ -1002,12 +1156,117 @@ current_class = null;
         emit_line("} else {");
         indent_level++;
 
-        foreach (var s in cs.else_block.statements) emit_stmt(s);
+        emit_stmt_list(cs.else_block.statements);
         indent_level--;
       }
 
       if (cs.branches.size > 0) emit_line("}");
     }
+
+    private bool try_extract_await_stmt (Ir.Stmt stmt, out Ir.AwaitExpr? aw_out, out Ir.AssignStmt? assign_out) {
+      aw_out = null;
+      assign_out = null;
+
+      if (stmt is Ir.ExprStmt) {
+        var es = (Ir.ExprStmt) stmt;
+        if (es.expr is Ir.AwaitExpr) {
+          aw_out = (Ir.AwaitExpr) es.expr;
+          return true;
+        }
+      } else if (stmt is Ir.AssignStmt) {
+        var a = (Ir.AssignStmt) stmt;
+        if (a.value is Ir.AwaitExpr) {
+          aw_out = (Ir.AwaitExpr) a.value;
+          assign_out = a;
+          return true;
+        }
+      }
+      return false;
+    }
+
+    private void emit_await_continuation (Ir.AwaitExpr aw, Ir.AssignStmt? assign, Gee.List<Ir.Stmt> remaining_stmts) {
+      string prefix = "";
+      string args_str = "";
+
+      if (aw.target is Ir.CallExpr) {
+        var call = (Ir.CallExpr) aw.target;
+        if (call.receiver is Ir.MethodRefExpr) {
+          prefix = emit_expr_unwrapped(call.receiver);
+          args_str = emit_call_arg_list(call);
+        } else if (call.receiver != null) {
+          var rcode = emit_expr(call.receiver);
+          prefix = @"$rcode.$(call.sane_method_name)";
+          args_str = emit_call_arg_list(call);
+        } else {
+          prefix = call.sane_method_name;
+          args_str = emit_call_arg_list(call);
+        }
+      } else {
+        prefix = emit_expr_unwrapped(aw.target);
+      }
+
+      flush_pre_stmts();
+
+      string res_var = @"_res_$(temp_counter++)";
+      string sep = (args_str.length > 0) ? ", " : "";
+      emit_line(@"$prefix.begin ($args_str$sep(_obj, $res_var) => {");
+      indent_level++;
+      emit_line("try {");
+      indent_level++;
+
+      if (assign != null) {
+        if (assign.target_kind == Ir.AssignTargetKind.LOCAL) {
+          var target_name = escape_vala_ident(assign.target_name);
+          if (assign.is_first_declaration) {
+            var decl_type = (assign.explicit_type != null)
+                            ? assign.explicit_type.to_vala_type()
+                            : (aw.inferred_type.kind != TypeKind.UNKNOWN && aw.inferred_type.kind != TypeKind.VOID
+                               ? aw.inferred_type.to_vala_type()
+                               : "var");
+            emit_line(@"$decl_type $target_name = $prefix.end ($res_var);");
+          } else {
+            emit_line(@"$target_name = $prefix.end ($res_var);");
+          }
+        } else {
+          var target = escape_vala_ident(format_target_var(assign.target_kind, assign.target_name));
+          emit_line(@"$target = $prefix.end ($res_var);");
+        }
+      } else {
+        emit_line(@"$prefix.end ($res_var);");
+      }
+
+      // Emit the rest of the enclosing block inside the continuation callback
+      emit_stmt_list(remaining_stmts);
+
+      indent_level--;
+      emit_line("} catch (GLib.Error _err) {");
+      indent_level++;
+      emit_line("stderr.printf (\"%s: %s\\n\", RubyRuntime._program_ ?? \"ruby2vala\", _err.message);");
+      indent_level--;
+      emit_line("}");
+      indent_level--;
+      emit_line("});");
+    }
+
+    internal void emit_stmt_list (Gee.List<Ir.Stmt> stmts) {
+      for (int i = 0; i < stmts.size; i++) {
+        Ir.AwaitExpr? aw = null;
+        Ir.AssignStmt? assign = null;
+
+        if (try_extract_await_stmt(stmts.get(i), out aw, out assign) && aw != null) {
+          var rest = new Gee.ArrayList<Ir.Stmt> ();
+          for (int j = i + 1; j < stmts.size; j++) {
+            rest.add(stmts.get(j));
+          }
+          emit_await_continuation(aw, assign, rest);
+          break;
+        }
+
+        emit_stmt(stmts.get(i));
+      }
+    }
+
+    internal Gee.ArrayList<string> extra_top_level_defs = new Gee.ArrayList<string> ();
 
     internal void emit_stmt (Ir.Stmt stmt) {
       last_hoisted_try_ret_var = null;
@@ -1028,15 +1287,15 @@ current_class = null;
         else {
           var col_code = emit_expr(f.collection);
           flush_pre_stmts();
-          string vtype = (f.elem_type.kind == TypeKind.INT) ? "int64" : "var";
+          string vtype = (f.elem_type.kind == TypeKind.INT && !f.elem_type.is_nullable) ? "int64" : "var";
+
+          //string vtype = (f.elem_type.kind == TypeKind.INT) ? "int64" : "var";
           emit_line(@"foreach ($vtype $(fn) in $col_code) {");
 
         }
         indent_level++;
 
-        foreach (var s in f.body.statements) {
-          emit_stmt(s);
-        }
+        emit_stmt_list(f.body.statements);
         indent_level--;
         emit_line("}");
         return;
@@ -1294,7 +1553,7 @@ current_class = null;
         emit_line(@"while ($cond_code) {");
         indent_level++;
 
-        foreach (var s in ws.body.statements) emit_stmt(s);
+        emit_stmt_list(ws.body.statements);
         indent_level--;
         emit_line("}");
       }
@@ -1329,14 +1588,14 @@ current_class = null;
         emit_line(@"if ($cond_code) {");
         indent_level++;
 
-        foreach (var s in ifs.then_block.statements) emit_stmt(s);
+        emit_stmt_list(ifs.then_block.statements);
         indent_level--;
 
         if (ifs.else_block != null) {
           emit_line("} else {");
           indent_level++;
 
-          foreach (var s in ifs.else_block.statements) emit_stmt(s);
+          emit_stmt_list(ifs.else_block.statements);
           indent_level--;
         }
         emit_line("}");
@@ -1373,6 +1632,10 @@ current_class = null;
           // Inside a Vala closure `(x) => { ... }`
           if (nxt.value != null) {
             var val_code = emit_expr(nxt.value);
+            if (closure_return_type != null && closure_return_type.kind != TypeKind.VOID &&
+                closure_return_type.kind != TypeKind.UNKNOWN && nxt.value.cast_to == null) {
+              val_code = apply_cast(val_code, nxt.value.inferred_type, closure_return_type);
+            }
             flush_pre_stmts();
             emit_line(@"return $val_code;");
           }
@@ -1436,12 +1699,22 @@ current_class = null;
         if (is_compound_or_or_assign || is_array_append || is_prop_setter || is_pre_stmt_index_setter) {
           // Statement already emitted via pre_stmts.
         }
-        else if (es.is_implicit_return) {
-          emit_line(@"return $code;");
-        }
+     else if (es.is_implicit_return) {
+       if (in_closure_body && closure_return_type != null &&
+           closure_return_type.kind != TypeKind.VOID && closure_return_type.kind != TypeKind.UNKNOWN &&
+           es.expr.cast_to == null) {
+         code = apply_cast(code, effective_from_type(es.expr, closure_return_type, code), closure_return_type);
+       }
+       emit_line(@"return $code;");
+     }
+
+
+
         else {
           emit_line(@"$code;");
         }
+
+
       }
 
 
@@ -1535,11 +1808,65 @@ current_class = null;
           var loc = (expr.line > 0) ? @"line $(expr.line)" : "unknown line";
           GLib.error(@"Compile error ($loc): invalid cast of `$(raw_code)` to `void`");
         }
-        return apply_cast(raw_code, expr.inferred_type, expr.cast_to);
+        var from_t = expr.inferred_type;
+        if (expr.cast_to.kind == TypeKind.DYNAMIC && from_t.kind == TypeKind.DYNAMIC) {
+          if (expr is Ir.ArrayExpr) {
+            from_t = new RbType(TypeKind.ARRAY);
+          } else if (expr is Ir.HashExpr) {
+            from_t = new RbType(TypeKind.HASH);
+          } else if (expr is Ir.CallExpr && ((Ir.CallExpr) expr).method_name == "new" &&
+                     ((Ir.CallExpr) expr).receiver != null) {
+            var r_name = emit_expr_unwrapped(((Ir.CallExpr) expr).receiver);
+            from_t = new RbType(TypeKind.CLASS, r_name);
+          }
+        }
+             return apply_cast(raw_code, effective_from_type(expr, expr.cast_to, raw_code), expr.cast_to);
+
       }
+
       return raw_code;
     }
+    
+    private RbType effective_from_type (Ir.Expr expr, RbType to, string? raw_code = null) {
+      var from_t = expr.inferred_type;
+      if (to.kind == TypeKind.DYNAMIC && (from_t.kind == TypeKind.DYNAMIC || from_t.kind == TypeKind.UNKNOWN)) {
+        if (expr is Ir.ArrayExpr) {
+          return new RbType(TypeKind.ARRAY);
+        }
+        if (expr is Ir.HashExpr) {
+          return new RbType(TypeKind.HASH);
+        }
+        if (raw_code != null && raw_code.has_prefix("new ")) {
+          int paren = raw_code.index_of(" (", 4);
+          if (paren > 4) {
+            var cls_name = raw_code.substring(4, paren - 4).strip();
+            if (!cls_name.has_prefix("RbValue")) {
+              return new RbType(TypeKind.CLASS, cls_name);
+            }
+          }
+        }
+      }
+      return from_t;
+    }
 
+
+
+    private Ir.MethodDecl? find_delegate (string name) {
+      if (symtab.delegates.has_key(name)) return symtab.delegates[name];
+      int dot = name.last_index_of(".");
+      if (dot >= 0) {
+        var short_name = name.substring(dot + 1);
+        if (symtab.delegates.has_key(short_name)) return symtab.delegates[short_name];
+      } else {
+        var suffix = @".$name";
+        foreach (var cand in symtab.delegates.values) {
+          if (cand.name.has_suffix(suffix) || (cand.delegate_type_name != null && cand.delegate_type_name.has_suffix(suffix))) {
+            return cand;
+          }
+        }
+      }
+      return null;
+    }
 
     internal string render_closure_body (string param_str, Ir.Block body, Gee.List<string>? prolog = null, RbType? ret_type = null, string? fallback_ret = null) {
       var saved_sb = sb;
@@ -1566,9 +1893,7 @@ current_class = null;
         }
       }
 
-      foreach (var s in body.statements) {
-        emit_stmt(s);
-      }
+      emit_stmt_list(body.statements);
 
       if (fallback_ret != null) {
         emit_line(fallback_ret);
@@ -1590,7 +1915,7 @@ current_class = null;
 
   
 
-    private string emit_expr_unwrapped(Ir.Expr expr) {
+    internal string emit_expr_unwrapped(Ir.Expr expr) {
       foreach (var f in LanguageFeature.features) {
         var ret = f.emit_expr_unwrapped(this, expr);
 
@@ -1732,12 +2057,15 @@ current_class = null;
 
         var expected_ret = lam.return_type;
 
-        if (lam.expected_param_type != null && lam.expected_param_type.class_name != null &&
-            symtab.delegates.has_key(lam.expected_param_type.class_name)) {
-          expected_ret = symtab.delegates[lam.expected_param_type.class_name].return_type;
+        if (lam.expected_param_type != null && lam.expected_param_type.class_name != null) {
+          var del = find_delegate(lam.expected_param_type.class_name);
+          if (del != null) {
+            expected_ret = del.return_type;
+          }
         } else if (lam.inferred_type.kind == TypeKind.VOID) {
           expected_ret = new RbType(TypeKind.VOID);
         }
+
 
 
         bool needs_fallback_ret = false;
@@ -1775,6 +2103,7 @@ current_class = null;
             fallback_ret = "return null;";
           }
         }
+        //stderr.printf("LAMBDA_RET: exp_param=%s ret=%s\n", lam.expected_param_type != null ? (lam.expected_param_type.class_name ?? "no_cls") : "NULL", expected_ret != null ? expected_ret.kind.to_string() : "NULL");
         return render_closure_body(param_str, lam.body, prolog_casts, expected_ret, fallback_ret);
       }
 
@@ -1828,25 +2157,32 @@ current_class = null;
         return ((Ir.LiteralExpr)expr).raw_value;
       }
 
-      if (expr is Ir.VarRefExpr) {
-        var v = (Ir.VarRefExpr)expr;
+     if (expr is Ir.VarRefExpr) {
+       var v = (Ir.VarRefExpr)expr;
 
-        if (v.name == "self") {
-          return (current_method != null && current_method.is_static && current_class != null)
-                 ? current_class.name
-                 : "this";
-        }
+       if (v.name == "self") {
+         if (current_class == null) {
+           return in_r2v_main_run ? "this" : "R2VMain.instance";
+         }
+         return (current_method != null && current_method.is_static)
+                ? current_class.name
+                : "this";
+       }
 
-        if (v.kind == Ir.AssignTargetKind.IVAR) {
-          var raw = v.name.substring(1);
-          return is_auto_accessor_property(current_class, raw) ? @"this.$raw" : @"this._$raw";
-        }
+       if (v.kind == Ir.AssignTargetKind.IVAR) {
+         var raw = v.name.substring(1);
+         if (current_class == null) {
+           return in_r2v_main_run ? @"this._$raw" : @"R2VMain.instance._$raw";
+         }
+         return is_auto_accessor_property(current_class, raw) ? @"this.$raw" : @"this._$raw";
+       }
 
-        if (v.kind == Ir.AssignTargetKind.CVAR) {
-          return "_s_" + v.name.substring(2);
-        }
-        return escape_vala_ident(v.name);
-      }
+       if (v.kind == Ir.AssignTargetKind.CVAR) {
+         return "_s_" + v.name.substring(2);
+       }
+       return escape_vala_ident(v.name);
+     }
+
 
 
 
@@ -2398,7 +2734,7 @@ current_class = null;
       return false;
     }
 
-    private static string box_to_rb_value (string code, RbType t) {
+    private string box_to_rb_value (string code, RbType t) {
       switch (t.kind) {
       case TypeKind.INT
         : return @"new RbValue.from_int ($code)";
@@ -2418,8 +2754,9 @@ current_class = null;
       case TypeKind.DYNAMIC
         : case TypeKind.UNKNOWN
         : return code;
-        default
-        : return @"new RbValue.from_object ($code)";
+      default: return is_fundamental_instance(t)
+              ? @"new RbValue.from_instance ($code)"
+              : @"new RbValue.from_object ($code)";
       }
     }
 
@@ -2901,10 +3238,7 @@ current_class = null;
       emit_line(@"foreach (var $item_var in $collection) {");
       indent_level++;
 
-      foreach (var s in call.iterator_block.statements) {
-        emit_stmt(s);
-      }
-
+      emit_stmt_list(call.iterator_block.statements);
       indent_level--;
       emit_line("}");
     }
@@ -2999,8 +3333,9 @@ current_class = null;
       case TypeKind.DYNAMIC: {
         var tmp = @"_dyn_$(temp_counter++)";
         emit_pre_stmt(@"var $tmp = $code;");
-        return @"($tmp != null ? $tmp.to_s () : \"nil\")";
+        return @"($tmp != null ? @\"$$$tmp\" : \"nil\")";
       }
+
 
       case TypeKind.UNKNOWN: {
         var tmp = @"_unk_$(temp_counter++)";
@@ -3009,9 +3344,13 @@ current_class = null;
       }
 
       default:
+        if (expr.inferred_type.class_name == "GLib.Error") {
+          return expr.inferred_type.is_nullable ? @"($code != null ? ($code).message : \"nil\")" : @"($code).message";
+        }
         return expr.inferred_type.is_nullable ? @"($code != null ? ($code).to_string () : \"nil\")" : @"($code).to_string ()";
       }
     }
+
 
     private string apply_cast (string code, RbType from, RbType to) {
       if (from.kind == to.kind && from.is_nullable == to.is_nullable && from.class_name == to.class_name) {
@@ -3022,35 +3361,17 @@ current_class = null;
       if (from.kind == TypeKind.NIL && to.is_nullable) {
         return code;
       }
-      
+
+      // Boxing into RbValue
       if (to.kind == TypeKind.DYNAMIC && from.kind != TypeKind.DYNAMIC) {
         if (from.kind == TypeKind.NIL) return "new RbValue ()";
         if (from.kind == TypeKind.STRING) return @"new RbValue.from_string ($code)";
         if (from.kind == TypeKind.INT || from.kind == TypeKind.CINT) return @"new RbValue.from_int ($code)";
         if (from.kind == TypeKind.FLOAT) return @"new RbValue.from_float ($code)";
         if (from.kind == TypeKind.BOOL) return @"new RbValue.from_bool ($code)";
+        if (is_fundamental_instance(from)) return @"new RbValue.from_instance ($code)";
         return @"new RbValue.from_object ($code)";
       }
-
-
-      // Boxing into RbValue
-      if (to.kind == TypeKind.DYNAMIC) {
-        if (from.kind == TypeKind.INT)    return @"new RbValue.from_int ($code)";
-
-        if (from.kind == TypeKind.FLOAT)  return @"new RbValue.from_float ($code)";
-
-        if (from.kind == TypeKind.STRING) return @"new RbValue.from_string ($code)";
-
-        if (from.kind == TypeKind.BOOL)   return @"new RbValue.from_bool ($code)";
-
-        if (from.kind == TypeKind.NIL)    return "new RbValue ()";
-
-        if (from.kind == TypeKind.CLASS || from.kind == TypeKind.HASH || from.kind == TypeKind.ARRAY) {
-          return @"new RbValue.from_object ($code)";
-        }
-      }
-
-
 
       // Unboxing from RbValue
       if (from.kind == TypeKind.DYNAMIC) {
@@ -3063,10 +3384,12 @@ current_class = null;
         if (to.kind == TypeKind.BOOL)   return @"RbValue.is_truthy ($code)";
 
         if (to.kind == TypeKind.CLASS && to.class_name != null) {
+          if (is_fundamental_instance(to)) {
+            return @"($code != null ? ($code.as_instance () as $(to.class_name)) : null)";
+          }
           return @"($code != null ? ($code.as_object () as $(to.class_name)) : null)";
         }
       }
-
 
       // Truthiness conversion to bool
       if (to.kind == TypeKind.BOOL) {
@@ -3089,6 +3412,7 @@ current_class = null;
       cast_type.is_unowned = false;
       return @"(($(cast_type.to_vala_type ())) $code)";
     }
+
 
     internal string emit_arg_list (Gee.List<Ir.Expr> args) {
       var sb_args = new StringBuilder();
