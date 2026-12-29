@@ -6,8 +6,25 @@ using RubyRuntime;
 [CCode (gir_namespace = "Ruby2ValaSema", gir_version = "0.1")]
 namespace Ruby2Vala.Sema {
     public class ClassAsReceiverCallInferer : CallInferer {
+        public virtual string? extract_const_path (Ruby2Vala.Ir.Expr? expr) {
+            if ((expr == null)) {
+                return null;
+            }
+            var vref = (expr as Ruby2Vala.Ir.VarRefExpr);
+            if ((vref != null)) {
+                return ((string?) (vref.name));
+            }
+            var cexpr = (expr as Ruby2Vala.Ir.CallExpr);
+            if (((cexpr != null) && (((int64) cexpr.args.size) == 0))) {
+                var prefix = extract_const_path (cexpr.receiver);
+                return ((string?) (((prefix != null) ? ((prefix ?? "nil") + "." + cexpr.method_name) : cexpr.method_name)));
+            }
+            return null;
+        }
+
+
         public ClassAsReceiverCallInferer () {
-              this.description = ((string?) "CallInferer for when Class is as recvr");
+              this.description = ((string?) ("CallInferer for when Class is as recvr"));
             this.infer.connect ((_sender_0, ref ctx) => {
                 if (ctx.is_stopped) {
                     return;
@@ -15,7 +32,7 @@ namespace Ruby2Vala.Sema {
                 var call = ctx.call;
                 var vref_recv = (call.receiver as Ruby2Vala.Ir.VarRefExpr);
                 if ((((vref_recv != null) && (call.method_name == "[]")) && (((int64) call.args.size) > 0))) {
-                    var csym = ctx.analyzer.resolve_class_symbol (((string?) vref_recv.name));
+                    var csym = ctx.analyzer.resolve_class_symbol (((string?) (vref_recv.name)));
                     if ((csym != null)) {
                         var _arr_0 = new Gee.ArrayList<string> ();
                         Gee.ArrayList<string> gargs = _arr_0;
@@ -27,7 +44,9 @@ namespace Ruby2Vala.Sema {
                             gargs.add (Ruby2Vala.Parser.YardMeta.parse_type (raw_t).to_generic_arg ());
                             a_idx += 1;
                         }
-                        var gen_type = new RbType (TypeKind.CLASS, ((string?) (csym.decl.name + "<" + string.joinv (", ", gargs.to_array ()) + ">")));
+                        var _jsb_1 = new GLib.StringBuilder ();
+                        for (int _ji_2 = 0; _ji_2 < gargs.size; _ji_2++) { if (_ji_2 > 0) _jsb_1.append (", "); _jsb_1.append (gargs.get (_ji_2)); }
+                        var gen_type = new RbType (TypeKind.CLASS, ((string?) ((csym.decl.name + "<" + _jsb_1.str + ">"))));
                         ctx.stop (gen_type);
                         return;
                     }
@@ -38,22 +57,29 @@ namespace Ruby2Vala.Sema {
                     if ((((recv_t.kind == TypeKind.CLASS) && (recv_t.class_name != null)) && recv_t.class_name.contains ("<"))) {
                         int64? lt = RubyRuntime.string_index (recv_t.class_name, "<");
                         var base_cls = recv_t.class_name.substring ((long) (0), (long) (lt));
-                        var csym = ctx.analyzer.resolve_class_symbol (((string?) base_cls));
+                        var csym = ctx.analyzer.resolve_class_symbol (((string?) (base_cls)));
                         var is_named_new = call.method_name.has_prefix ("new_");
                         var name = ((((call.method_name == "new") && (csym != null)) && csym.methods.has_key ("initialize")) ? "initialize" : ((((call.method_name == "new") && (csym != null)) && csym.methods.has_key (".new")) ? ".new" : (is_named_new ? call.method_name.substring ((long) (4), (long) ((((int64) call.method_name.length) - 4))) : "new")));
                         if ((csym != null)) {
                             RbType? rt = null;
-                            ctx.analyzer.do_resolved (out rt, csym, call, null, is_named_new, ((string?) name), ((Ruby2Vala.RbType?) recv_t.copy ()), true);
+                            ctx.analyzer.do_resolved (out rt, csym, call, null, is_named_new, ((string?) (name)), ((Ruby2Vala.RbType?) (recv_t.copy ())), true);
                         }
                           call.inferred_type = recv_t.copy ();
                         ctx.stop (call.inferred_type);
                         return;
                     }
                 }
-                if (((vref_recv != null) && ((call.method_name == "new") || call.method_name.has_prefix ("new_")))) {
-                    var cls_name = vref_recv.name;
-                    var csym = ctx.analyzer.resolve_class_symbol (((string?) cls_name));
+                var recv_cls_name = extract_const_path (call.receiver);
+                if (((recv_cls_name != null) && ((call.method_name == "new") || call.method_name.has_prefix ("new_")))) {
+                    var cls_name = recv_cls_name;
+                    var csym = ctx.analyzer.resolve_class_symbol (cls_name);
                     if ((csym != null)) {
+                        if ((csym.is_struct && (call.method_name == "new"))) {
+                            var sqname = ((((csym.decl.namespace_name != null) && (((int64) csym.decl.namespace_name.length) > 0)) && (!(csym.decl.name.contains (".")))) ? ((csym.decl.namespace_name ?? "nil") + "." + csym.decl.name) : csym.decl.name);
+                              call.inferred_type = new RbType (TypeKind.CLASS, ((string?) (sqname)));
+                            ctx.stop (call.inferred_type);
+                            return;
+                        }
                         var name = call.method_name;
                         var mr = false;
                         if ((call.method_name == "new")) {
@@ -66,7 +92,7 @@ namespace Ruby2Vala.Sema {
                             }
                         } else {
                             if (call.method_name.has_prefix ("new_")) {
-                                if ((csym.is_interface && csym.methods.has_key (call.method_name))) {
+                                if (csym.methods.has_key (call.method_name)) {
                                     name = call.method_name;
                                 } else {
                                     name = call.method_name.substring ((long) (4), (long) ((((int64) call.method_name.length) - 4)));
@@ -75,15 +101,17 @@ namespace Ruby2Vala.Sema {
                             }
                         }
                         RbType? rt = null;
-                        if (ctx.analyzer.do_resolved (out rt, csym, call, null, mr, ((string?) name), ((Ruby2Vala.RbType?) new RbType (TypeKind.CLASS, ((string?) csym.decl.name))), true)) {
-                            ctx.stop (((Ruby2Vala.RbType) rt));
+                        if (ctx.analyzer.do_resolved (out rt, csym, call, null, mr, ((string?) (name)), ((Ruby2Vala.RbType?) (new RbType (TypeKind.CLASS, ((string?) (csym.decl.name))))), true)) {
+                            if ((rt != null)) {
+                                ctx.stop (((Ruby2Vala.RbType) (rt)));
+                            }
                             return;
                         }
                     }
                 }
                 if ((vref_recv != null)) {
                     var cls_name = vref_recv.name;
-                    var csym = ctx.analyzer.resolve_class_symbol (((string?) cls_name));
+                    var csym = ctx.analyzer.resolve_class_symbol (((string?) (cls_name)));
                     if ((csym != null)) {
                         var is_prop_write = ((((((call.method_name.has_suffix ("=") && (call.method_name != "==")) && (call.method_name != "!=")) && (call.method_name != "<=")) && (call.method_name != ">=")) && (call.method_name != "[]=")) && (((int64) call.args.size) == 1));
                         var prop_lookup = (is_prop_write ? call.method_name.replace ("=", "") : call.method_name);
@@ -93,7 +121,7 @@ namespace Ruby2Vala.Sema {
                             if (is_prop_write) {
                                 Ruby2Vala.Ir.Expr rhs = call.args.get (0);
                                 if (ctx.analyzer.needs_cast (rhs.inferred_type, prop.rb_type)) {
-                                      rhs.cast_to = ((Ruby2Vala.RbType?) prop.rb_type);
+                                      rhs.cast_to = ((Ruby2Vala.RbType?) (prop.rb_type));
                                 }
                             }
                               call.inferred_type = prop.rb_type.copy ();
@@ -102,7 +130,7 @@ namespace Ruby2Vala.Sema {
                         }
                         RbType? rt = null;
                         if (ctx.analyzer.do_resolved (out rt, csym, call, null, true, null, null, true)) {
-                            ctx.stop (((Ruby2Vala.RbType) rt));
+                            ctx.stop (((Ruby2Vala.RbType) (rt)));
                             return;
                         }
                     }

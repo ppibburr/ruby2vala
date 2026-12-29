@@ -30,7 +30,7 @@ namespace RubyRuntime {
                 var obj = this.__node.get_object ();
                 var k = key.to_s ();
                 if (obj.has_member (k)) {
-                    return ((JsonObject?) new RubyRuntime.JsonObject (obj.get_member (k)));
+                    return ((JsonObject?) (new RubyRuntime.JsonObject (obj.get_member (k))));
                 }
                 return null;
             }
@@ -43,7 +43,7 @@ namespace RubyRuntime {
                 }
                 if (((idx >= 0) && (idx < len))) {
                     var uidx = ((uint) idx);
-                    return ((JsonObject?) new RubyRuntime.JsonObject (((Json.Node?) arr.get_element (uidx))));
+                    return ((JsonObject?) (new RubyRuntime.JsonObject (((Json.Node?) (arr.get_element (uidx))))));
                 }
                 return null;
             }
@@ -58,7 +58,7 @@ namespace RubyRuntime {
                     this.__node.set_array (new Json.Array ());
                 } else {
                     this.__node = new Json.Node (Json.NodeType.OBJECT);
-                    this.__node.set_object (((Json.Object?) new Json.Object ()));
+                    this.__node.set_object (((Json.Object?) (new Json.Object ())));
                 }
             }
             Json.Node vnode = new Json.Node (Json.NodeType.VALUE);
@@ -169,7 +169,7 @@ namespace RubyRuntime {
                 int64 len = ((int64) arr.get_length ());
                 while ((i < len)) {
                     var ui = ((uint) i);
-                    list.add (new RubyRuntime.JsonObject (((Json.Node?) arr.get_element (ui))));
+                    list.add (new RubyRuntime.JsonObject (((Json.Node?) (arr.get_element (ui)))));
                     i += 1;
                 }
             }
@@ -234,7 +234,7 @@ namespace RubyRuntime {
             if ((this.__node.get_node_type () == Json.NodeType.VALUE)) {
                 var vt = this.__node.get_value_type ();
                 if ((vt == typeof (string))) {
-                    return ((string) this.__node.get_string ());
+                    return ((string) (this.__node.get_string ()));
                 }
                 if ((vt == typeof (int64))) {
                     return this.__node.get_int ().to_string ();
@@ -246,7 +246,7 @@ namespace RubyRuntime {
                     return this.__node.get_boolean ().to_string ();
                 }
             }
-            return Json.to_string (((Json.Node) this.__node), false);
+            return Json.to_string (((Json.Node) (this.__node)), false);
         }
 
 
@@ -259,7 +259,7 @@ namespace RubyRuntime {
             if ((this.__node == null)) {
                 return "null";
             }
-            return Json.to_string (((Json.Node) this.__node), pretty);
+            return Json.to_string (((Json.Node) (this.__node)), pretty);
         }
 
 

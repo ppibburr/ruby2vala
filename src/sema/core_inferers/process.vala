@@ -7,7 +7,7 @@ using RubyRuntime;
 namespace Ruby2Vala.Sema {
     public class ProcessCallInferer : CallInferer {
         public ProcessCallInferer () {
-              this.description = ((string?) "Infers Process.pid and auto-imports posix");
+              this.description = ((string?) ("Infers Process.pid and auto-imports posix"));
             this.infer.connect ((_sender_0, ref ctx) => {
                 if (ctx.is_stopped) {
                     return;

@@ -110,7 +110,7 @@ namespace Ruby2Vala.Codegen {
       indent_level++;
 
       foreach (var iface in cls.interfaces) {
-        if (iface == "GLib.Object") continue;
+        if (iface == "GLib.Object" || iface == "RubyRuntime.ObjectInstance") continue;
         emit_line(@"include $(iface.replace (".", "::"))");
       }
 

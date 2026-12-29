@@ -58,6 +58,7 @@ sources = files(
   'src/codegen/core_call_emitters/strings.vala',
   'src/sema/core_inferers/class.vala',
   'src/sema/core_inferers/collections.vala',
+  'src/sema/core_inferers/core_calls.vala',
   'src/sema/core_inferers/exceptions.vala',
   'src/sema/core_inferers/hash.vala',
   'src/sema/core_inferers/lambda.vala',

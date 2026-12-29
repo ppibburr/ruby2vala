@@ -52,6 +52,35 @@ def identity(x)
   return x
 end
 
+# 5. Super forwarding closures: `method(:super)` & `superclass.instance_method(:name)`
+class LoudGreeter < Greeter
+  # @param target [String]
+  # @return [String]
+  def greet(target)
+    sup_fn = method(:super)
+    base_msg = sup_fn.call(target)
+    return base_msg.upcase
+  end
+
+  # @param target [String]
+  # @return [String]
+  def greet_via_superclass(target)
+    unbound_sup = superclass.instance_method(:greet)
+    return "[#{unbound_sup.call(target)}]"
+  end
+
+  # @param val [String]
+  def initialize(val)
+    super(val)
+  end
+end
+
+
+lg = LoudGreeter.new("Hi")
+raise "Expected lg.greet('Vala') == 'HI, VALA!'" if lg.greet("Vala") != "HI, VALA!"
+raise "Expected lg.greet_via_superclass('Vala') == '[Hi, Vala!]'" if lg.greet_via_superclass("Vala") != "[Hi, Vala!]"
+
+
 gen_str = method(:identity).generic_call(String, "typed")
 raise "Expected gen_str == 'typed'" if gen_str != "typed"
 

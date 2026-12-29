@@ -1,10 +1,6 @@
 package "posix"
 package "src/ast/RbType.vala"
 package "src/ast/IrNodes.vala"
-package "src/sema/SymbolTable.vala"
-package "src/sema/TypeAnalyzer.vala"
-package "src/parser/ProjectLoader.vala"
-package "src/codegen/ValaEmitter.vala"
 
 class R2V
   # @return [String?]
@@ -109,6 +105,7 @@ class R2V
     @is_lib       = false
 
     init_r2v
+    # @type [Ruby2Vala::Parser::ProjectLoader]
     @project_loader = Ruby2Vala::Parser::ProjectLoader.new(@include_dirs)
   end
 
@@ -131,6 +128,11 @@ class R2V
       o.on("-I", "--include DIR", "Add include / extension search directory") do |dir|
         @include_dirs << dir
       end
+      o.on("--tags", "List all supported YARD annotation tags and exit") do
+        puts(Ruby2Vala::Parser::YardMeta.format_tags_help)
+        GLib::Process.exit(0)
+      end
+
       o.on("--lib LIB", "Link library") do |_lib|
       end
       o.on("-h", "--help", "Show this help message") do
@@ -163,6 +165,12 @@ class R2V
       end
 
       first = rest[0]
+      
+      if first == "tags"
+        puts(Ruby2Vala::Parser::YardMeta.format_tags_help)
+        GLib::Process.exit(0)
+      end
+
       if first == "emit" || first == "build" || first == "run" ||
          first == "lib" || first == "ext" || first == "extension" || first == "rbs"
         @command = first

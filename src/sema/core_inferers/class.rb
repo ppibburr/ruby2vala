@@ -7,6 +7,21 @@ package "src/parser/YardParser.vala"
 package "src/sema/call_inferer.vala"
 
 class ClassAsReceiverCallInferer < CallInferer
+  # @param expr [Ruby2Vala::Ir::Expr?]
+  # @return [String?]
+  def extract_const_path(expr)
+    return nil if expr == nil
+    vref = Ir::VarRefExpr.as?(expr)
+    return vref.name if vref != nil
+    cexpr = Ir::CallExpr.as?(expr)
+    if cexpr != nil && cexpr.args.size == 0
+      prefix = extract_const_path(cexpr.receiver)
+      return prefix != nil ? "#{prefix}.#{cexpr.method_name}" : cexpr.method_name
+    end
+    return nil
+  end
+
+
   def initialize
     self.description = "CallInferer for when Class is as recvr"
 
@@ -67,12 +82,40 @@ class ClassAsReceiverCallInferer < CallInferer
           return
         end
       end
+      
 
-      # 7. Standard constructor call: `ClassName.new(...)` or `ClassName.new_foo(...)`
-      if vref_recv != nil && (call.method_name == "new" || call.method_name.start_with?("new_"))
-        cls_name = vref_recv.name
+
+
+      # 7. Standard constructor call: `ClassName.new(...)`, `Ns::ClassName.new(...)`, or `ClassName.new_foo(...)`
+      
+      recv_cls_name = extract_const_path(call.receiver)
+=begin
+      if recv_cls_name != nil
+        cls_name = recv_cls_name
+        csym = ctx.analyzer.resolve_class_symbol(cls_name)
+
+        if csym != nil
+          #<<~VALA
+          #  stderr.printf(@"LOOKING_FOR_STRUCT: recv_cls_name: $(recv_cls_name) - is_struct: $(csym.decl.is_struct) - method: $(call.method_name)\n");
+          #VALA
+        end
+      end
+=end      
+      if recv_cls_name != nil && (call.method_name == "new" || call.method_name.start_with?("new_"))
+        cls_name = recv_cls_name
         csym = ctx.analyzer.resolve_class_symbol(cls_name)
         if csym != nil
+          #<<~VALA
+          #  stderr.printf(@"LOOKING_FOR_STRUCT: $(csym.decl.name) - is_struct: $(csym.is_struct)\n");
+          #VALA
+          if csym.is_struct && call.method_name == "new"
+            sqname = (csym.decl.namespace_name != nil && csym.decl.namespace_name.length > 0 && !csym.decl.name.include?(".")) ? "#{csym.decl.namespace_name}.#{csym.decl.name}" : csym.decl.name
+            call.inferred_type = RbType.new(TypeKind::CLASS, sqname)
+            ctx.stop(call.inferred_type)
+            return
+          end
+
+
           name = call.method_name
           mr = false
 
@@ -83,8 +126,7 @@ class ClassAsReceiverCallInferer < CallInferer
               name = ".new"
             end
           elsif call.method_name.start_with?("new_")
-
-            if csym.is_interface && csym.methods.has_key(call.method_name)
+            if csym.methods.has_key(call.method_name)
               name = call.method_name
             else
               name = call.method_name[4, call.method_name.length - 4]
@@ -92,12 +134,14 @@ class ClassAsReceiverCallInferer < CallInferer
             mr = true
           end
 
-          # @type [RbType?]
+
+           # @type [RbType?]
           rt = nil
           if ctx.analyzer.do_resolved(rt, csym, call, nil, mr, name, RbType.new(TypeKind::CLASS, csym.decl.name), true)
-            ctx.stop(rt)
+            ctx.stop(rt) if rt != nil
             return
           end
+
         end
       end
       

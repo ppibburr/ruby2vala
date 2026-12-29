@@ -50,15 +50,13 @@ namespace Ruby2Vala.Parser {
 
       for (size_t i = 0; i < stmts.size; i++) {
         unowned Prism.Node node = stmts.get(i);
-        var meta = consume_leading_yard(node);
+        var meta = consume_leading_yard(node, program);
 
-// Check if the first comment block sets a file-wide `# @namespace Foo`
-        if (i == 0 && meta.namespace_name != null &&
-            node.type != Prism.NodeType.CLASS_NODE &&
-            node.type != Prism.NodeType.MODULE_NODE &&
-            node.type != Prism.NodeType.DEF_NODE) {
+        // Check if the first comment block sets a file-wide `# @namespace Foo`
+        if (i == 0 && meta.namespace_name != null) {
           file_namespace = meta.namespace_name;
         }
+
 
         if (Prism.Bridge.string_is_heredoc(node)) {
           if (meta.method_decl_name != null) {
@@ -69,10 +67,17 @@ namespace Ruby2Vala.Parser {
           continue;
         }
 
+       if (node.type == Prism.NodeType.CONSTANT_WRITE_NODE) {
+         var struct_cls = try_lower_struct_new(node, meta, program);
+         if (struct_cls != null) {
+           program.classes.add(struct_cls);
+           continue;
+         }
+       }
 
 
         if (node.type == Prism.NodeType.CLASS_NODE) {
-          program.classes.add(lower_class(node, meta));
+          program.classes.add(lower_class(node, meta,program));
         }
         else if (node.type == Prism.NodeType.DEF_NODE) {
           var gm = lower_method(node, meta);
@@ -81,7 +86,7 @@ namespace Ruby2Vala.Parser {
 
         }
         else if (node.type == Prism.NodeType.MODULE_NODE) {
-          program.classes.add(lower_module(node, meta));
+          program.classes.add(lower_module(node, meta, program));
         }
         else {
           var stmt = lower_stmt(node, meta);
@@ -91,16 +96,118 @@ namespace Ruby2Vala.Parser {
           }
         }
       }
+      
+      flush_standalone_yard((size_t) this.source.length, program);
+      
       return program;
     }
+    
+    private Ir.ClassDecl? try_lower_struct_new (Prism.Node node, YardMeta meta, Ir.Program program) {
+      unowned Prism.Node? val = Prism.Bridge.const_write_value(node);
+      if (val == null || val.type != Prism.NodeType.CALL_NODE) return null;
+      if (Prism.Bridge.call_name(parser, val) != "new") return null;
+      unowned Prism.Node? recv = Prism.Bridge.call_receiver(val);
+      if (recv == null || recv.type != Prism.NodeType.CONSTANT_READ_NODE) return null;
+      if (Prism.Bridge.var_read_name(parser, recv) != "Struct") return null;
 
-    internal Ir.ClassDecl lower_module (Prism.Node node, YardMeta meta) {
+      var cls = new Ir.ClassDecl();
+      cls.name = Prism.Bridge.const_write_name(parser, node);
+      cls.is_struct = true;
+      cls.namespace_name = meta.namespace_name ?? file_namespace;
+
+      var member_names = new Gee.ArrayList<string> ();
+      unowned Prism.NodeList? alist = Prism.Bridge.call_arguments(val);
+      if (alist != null) {
+        for (size_t i = 0; i < alist.size; i++) {
+          unowned Prism.Node arg = alist.get(i);
+          if (arg.type == Prism.NodeType.SYMBOL_NODE) {
+            var mname = Prism.Bridge.symbol_name(parser, arg);
+            member_names.add(mname);
+
+            RbType mtype = meta.fields.has_key(mname)
+                           ? meta.fields[mname]
+                           : (meta.params.has_key(mname) ? meta.params[mname] : RbType.dyn());
+
+            var prop = new Ir.PropertyDecl();
+            prop.name = mname;
+            prop.rb_type = mtype;
+            prop.has_getter = true;
+            prop.has_setter = true;
+            cls.properties.add(prop);
+
+            var fld = new Ir.FieldDecl();
+            fld.name = mname;
+            fld.rb_type = mtype;
+            cls.fields.add(fld);
+          }
+        }
+      }
+
+      // Synthesize positional constructor `Foo (T0 a = default, T1 b = default)`
+      if (member_names.size > 0) {
+        var ctor = new Ir.MethodDecl();
+        ctor.name = "initialize";
+        ctor.is_constructor = true;
+        ctor.body = new Ir.Block();
+        for (int i = 0; i < member_names.size; i++) {
+          var mname = member_names.get(i);
+          var mtype = cls.fields.get(i).rb_type;
+          var p = new Ir.ParamDecl();
+          p.name = mname;
+          p.rb_type = mtype;
+          p.is_explicit = true;
+          p.default_value = new Ir.LiteralExpr(mtype, "default");
+          ctor.params.add(p);
+
+          var assign = new Ir.AssignStmt();
+          assign.target_kind = Ir.AssignTargetKind.IVAR;
+          assign.target_name = "@" + mname;
+          assign.value = new Ir.VarRefExpr() { name = mname, kind = Ir.AssignTargetKind.LOCAL, inferred_type = mtype };
+          ctor.body.statements.add(assign);
+        }
+        cls.methods.add(ctor);
+      }
+
+      // Lower optional `do ... end` block methods into the struct
+      unowned Prism.Node? blk = Prism.Bridge.call_block(val);
+      if (blk != null && blk.type == Prism.NodeType.BLOCK_NODE) {
+        unowned Prism.Node? bbody = Prism.Bridge.block_body(blk);
+        if (bbody != null && bbody.type == Prism.NodeType.STATEMENTS_NODE) {
+          unowned Prism.NodeList stmts = Prism.Bridge.statements_body(bbody);
+          for (size_t i = 0; i < stmts.size; i++) {
+            unowned Prism.Node child = stmts.get(i);
+            var child_meta = consume_leading_yard(child, program, cls);
+            if (child.type == Prism.NodeType.DEF_NODE) {
+              var m = lower_method(child, child_meta);
+              m.is_virtual = false;
+              cls.methods.add(m);
+            }
+          }
+        }
+      }
+
+      return cls;
+    }
+
+    
+
+    internal Ir.ClassDecl lower_module (Prism.Node node, YardMeta meta, Ir.Program? program=null) {
       var mod = new Ir.ClassDecl();
       mod.name = Prism.Bridge.module_name(parser, node);
       mod.is_interface = true;
+      mod.is_external = meta.is_extern;
+
       //mod.is_gobject = true;   // Vala interfaces require GLib.Object prerequisite
       mod.namespace_name = meta.namespace_name ?? file_namespace;
       mod.generic_params.add_all(meta.generic_params);
+      
+      // @pre-req on module (interface)
+      foreach (var prereq in meta.prerequisites) {
+        if (!mod.interfaces.contains(prereq)) {
+          mod.interfaces.add(prereq);
+        }
+      }
+
       unowned Prism.Node? body = Prism.Bridge.module_body(node);
 
       if (body != null && body.type == Prism.NodeType.STATEMENTS_NODE) {
@@ -108,7 +215,7 @@ namespace Ruby2Vala.Parser {
 
         for (size_t i = 0; i < stmts.size; i++) {
           unowned Prism.Node child = stmts.get(i);
-          var child_meta = consume_leading_yard(child);
+          var child_meta = consume_leading_yard(child, program, mod);
 
           if (child.type == Prism.NodeType.STRING_NODE && Prism.Bridge.string_is_heredoc(child)) {
             if (child_meta.method_decl_name != null) {
@@ -132,6 +239,9 @@ namespace Ruby2Vala.Parser {
           }
         }
       }
+      
+      flush_standalone_yard((size_t) (node.location.end - (uint8*) this.source), program, mod);
+      
       return mod;
     }
 
@@ -200,7 +310,7 @@ namespace Ruby2Vala.Parser {
       return false;
     }
 
-    private YardMeta consume_leading_yard (Prism.Node node) {
+    private YardMeta consume_leading_yard (Prism.Node node, Ir.Program? program = null, Ir.ClassDecl? owner_cls = null) {
       size_t node_start = (size_t) (node.location.start - (uint8*) this.source);
       var doc_lines = new Gee.ArrayList<string> ();
       size_t prev_end = 0;
@@ -210,10 +320,13 @@ namespace Ruby2Vala.Parser {
 
         if (c.end_offset > node_start) break;
 
-        if (doc_lines.size == 0 || is_only_whitespace(prev_end, c.start_offset)) {
+        if (doc_lines.size == 0 || is_adjacent_comment_gap(prev_end, c.start_offset)) {
           doc_lines.add(c.text);
         }
         else {
+          if (program != null) {
+            emit_standalone_meta(YardMeta.parse_comments(doc_lines), program, owner_cls);
+          }
           doc_lines.clear();
           doc_lines.add(c.text);
         }
@@ -221,13 +334,139 @@ namespace Ruby2Vala.Parser {
         comment_cursor++;
       }
 
-      // Ensure there's no code between the last comment and the node itself
-      if (doc_lines.size > 0 && !is_only_whitespace(prev_end, node_start)) {
-        doc_lines.clear();
+      if (doc_lines.size == 0) return new YardMeta();
+
+      var meta = YardMeta.parse_comments(doc_lines);
+      bool is_decl_node = (node.type == Prism.NodeType.CLASS_NODE ||
+                           node.type == Prism.NodeType.MODULE_NODE ||
+                           node.type == Prism.NodeType.DEF_NODE ||
+                           Prism.Bridge.string_is_heredoc(node));
+      if (!is_decl_node && program != null && is_standalone_yard(meta)) {
+        emit_standalone_meta(meta, program, owner_cls);
+        return new YardMeta();
+      }
+      return meta;
+    }
+
+    private void flush_standalone_yard (size_t limit_offset, Ir.Program? program = null, Ir.ClassDecl? owner_cls = null) {
+      if (program == null) return;
+      var doc_lines = new Gee.ArrayList<string> ();
+      size_t prev_end = 0;
+
+
+      while (comment_cursor < comments.length) {
+        unowned var c = comments[(uint) comment_cursor];
+        if (c.end_offset > limit_offset) break;
+
+        if (doc_lines.size == 0 || is_adjacent_comment_gap(prev_end, c.start_offset)) {
+          doc_lines.add(c.text);
+        } else {
+          emit_standalone_meta(YardMeta.parse_comments(doc_lines), program, owner_cls);
+          doc_lines.clear();
+          doc_lines.add(c.text);
+        }
+        prev_end = c.end_offset;
+        comment_cursor++;
       }
 
-      return YardMeta.parse_comments(doc_lines);
+      if (doc_lines.size > 0) {
+        emit_standalone_meta(YardMeta.parse_comments(doc_lines), program, owner_cls);
+      }
     }
+
+    private static bool is_standalone_yard (YardMeta m) {
+      return (m.is_delegate && m.delegate_name != null) ||
+             (m.method_decl_name != null) ||
+             (m.class_decl_name != null) ||
+             (m.iface_decl_name != null) ||
+             (m.struct_decl_name != null);
+    }
+
+    private void emit_standalone_meta (YardMeta m, Ir.Program program, Ir.ClassDecl? owner_cls) {
+      if (!is_standalone_yard(m)) return;
+
+      if (m.is_delegate && m.delegate_name != null) {
+        var dm = build_extern_method(m);
+        dm.name = m.delegate_name;
+        dm.delegate_type_name = m.delegate_name;
+        dm.is_delegate = true;
+        dm.is_external = m.is_extern;
+        dm.return_type = m.return_type ?? new RbType(TypeKind.VOID);
+        dm.return_explicit = (m.return_type != null);
+        dm.namespace_name = m.namespace_name ?? file_namespace;
+        program.top_level_methods.add(dm);
+      
+        if (dm.namespace_name != null && dm.namespace_name.length > 0 && !dm.name.contains(".")) {
+          var qdm = build_extern_method(m);
+          qdm.name = @"$(dm.namespace_name).$(dm.name)";
+          qdm.delegate_type_name = qdm.name;
+          qdm.is_delegate = true;
+          qdm.is_external = true;
+          qdm.return_type = dm.return_type;
+          qdm.return_explicit = dm.return_explicit;
+          qdm.namespace_name = dm.namespace_name;
+          program.top_level_methods.add(qdm);
+        }
+      }
+     
+      else if (m.method_decl_name != null) {
+        var em = build_extern_method(m);
+        em.is_external = true;
+        em.return_type = m.return_type ?? new RbType(TypeKind.VOID);
+        em.return_explicit = (m.return_type != null);
+        em.namespace_name = m.namespace_name ?? file_namespace;
+      
+        if (owner_cls != null) owner_cls.methods.add(em);
+        else program.top_level_methods.add(em);
+      } 
+      
+      else if (m.class_decl_name != null || m.iface_decl_name != null || m.struct_decl_name != null) {
+        var ec = new Ir.ClassDecl(); // the one that gets used later?
+        ec.is_external = true;
+        ec.namespace_name = m.namespace_name ?? file_namespace;
+        ec.super_class = m.parent_name;
+        ec.generic_params.add_all(m.generic_params);
+      
+        if (m.iface_decl_name != null) {
+               ec.name = m.iface_decl_name.replace("::", ".");
+               ec.is_interface = true;
+               ec.interfaces.add_all(m.prerequisites);
+         } else if (m.struct_decl_name != null) {
+           ec.name = m.struct_decl_name.replace("::", ".");
+           ec.is_struct = true;
+         } else {
+           ec.name = m.class_decl_name.replace("::", ".");
+         }
+        
+
+        foreach (var inc in m.included_names) {
+          if (!ec.interfaces.contains(inc)) ec.interfaces.add(inc);
+        }
+      
+        foreach (var entry in m.fields.entries) {
+          var f = new Ir.FieldDecl();
+          f.name = entry.key;
+          f.rb_type = entry.value;
+          ec.fields.add(f);
+        }
+        program.classes.add(ec);
+      }
+    }
+
+    private bool is_adjacent_comment_gap (size_t start, size_t end) {
+      int newlines = 0;
+      for (size_t i = start; i < end && i < (size_t) this.source.length; i++) {
+        char ch = (char) this.source[i];
+        if (ch == '\n') {
+          newlines++;
+          if (newlines > 1) return false;
+        } else if (ch != ' ' && ch != '\t' && ch != '\r') {
+          return false;
+        }
+      }
+      return true;
+    }
+
 
     private bool is_only_whitespace(size_t from, size_t to) {
       for (size_t i = from; i < to; i++) {
@@ -240,7 +479,7 @@ namespace Ruby2Vala.Parser {
       return true;
     }
 
-    private Ir.ClassDecl lower_class(Prism.Node node, YardMeta meta) {
+    private Ir.ClassDecl lower_class(Prism.Node node, YardMeta meta, Ir.Program? program=null) {
       var cls = new Ir.ClassDecl();
       var raw_sup = Prism.Bridge.class_superclass(parser, node);
       cls.super_class = raw_sup != null ? raw_sup.replace ("::", ".") : null;
@@ -250,6 +489,26 @@ namespace Ruby2Vala.Parser {
       cls.is_gobject = meta.is_gobject;
       cls.generic_params.add_all(meta.generic_params);
       
+      cls.is_struct = meta.is_struct;
+      if (cls.is_struct) {
+        cls.super_class = null;
+        cls.is_gobject = false;
+      }
+
+      
+      cls.is_external = meta.is_extern;
+      if (meta.parent_name != null) cls.super_class = meta.parent_name;
+      foreach (var inc in meta.included_names) {
+        if (!cls.interfaces.contains(inc)) cls.interfaces.add(inc);
+      }
+      foreach (var entry in meta.fields.entries) {
+        var f = new Ir.FieldDecl();
+        f.name = entry.key;
+        f.rb_type = entry.value;
+        cls.fields.add(f);
+      }
+
+      
       unowned Prism.Node? body = Prism.Bridge.class_body(node);
 
       if (body != null && body.type == Prism.NodeType.STATEMENTS_NODE) {
@@ -257,7 +516,7 @@ namespace Ruby2Vala.Parser {
 
         for (size_t i = 0; i < stmts.size; i++) {
           unowned Prism.Node child = stmts.get(i);
-          var child_meta = consume_leading_yard(child);
+          var child_meta = consume_leading_yard(child, program,cls);
 
           if (child.type == Prism.NodeType.STRING_NODE && Prism.Bridge.string_is_heredoc(child)) {
             if (child_meta.method_decl_name != null) {
@@ -268,14 +527,50 @@ namespace Ruby2Vala.Parser {
           }
 
 
-          if (child.type == Prism.NodeType.DEF_NODE) {
-            cls.methods.add(lower_method(child, child_meta));
-          }
+         if (child.type == Prism.NodeType.DEF_NODE) {
+           var def_mname = Prism.Bridge.def_name(parser, child);
+
+           unowned Prism.Node? def_recv = Prism.Bridge.def_receiver(child);
+           if (def_mname == "construct") {
+             var cm = lower_method(child, child_meta);
+             if (def_recv == null) {
+               cls.instance_construct_block = cm.body;
+             } else if (def_recv.type == Prism.NodeType.SELF_NODE) {
+               cls.static_construct_block = cm.body;
+             } else {
+               cls.class_construct_block = cm.body;
+             }
+             continue;
+           }
+           var m = lower_method(child, child_meta);
+           if (m.is_static && m.name.has_prefix("new_") && m.name.length > 4 && !child_meta.is_extern && child_meta.return_type == null) {
+             m.is_constructor = true;
+             m.is_static = false;
+             m.emit_name = m.name.substring(4);
+           }
+           cls.methods.add(m);
+         }
+
           else if (child.type == Prism.NodeType.CALL_NODE) {
             handle_class_macro(cls, child, child_meta);
           }
+          
+          else if (child.type == Prism.NodeType.CLASS_VARIABLE_WRITE_NODE) {
+           var cvar_raw = Prism.Bridge.cvar_write_name(parser, child);
+           var val_expr = lower_expr(Prism.Bridge.cvar_write_value(child));
+           var fld = new Ir.FieldDecl();
+           fld.name = cvar_raw.replace("@@", "_s_");
+           fld.is_static = true;
+           fld.rb_type = child_meta.var_type ?? val_expr.inferred_type;
+           fld.default_value = val_expr;
+           cls.fields.add(fld);
+         }
+
         }
       }
+      
+      flush_standalone_yard((size_t) (node.location.end - (uint8*) this.source), program, cls);
+      
       return cls;
     }
 
@@ -297,6 +592,23 @@ namespace Ruby2Vala.Parser {
         }
         return;
       }
+
+     if (mname == "construct") {
+       unowned Prism.Node? blk = Prism.Bridge.call_block(call_node);
+       if (blk != null && blk.type == Prism.NodeType.BLOCK_NODE) {
+         var lowered_blk = lower_block(Prism.Bridge.block_body(blk));
+         unowned Prism.Node? recv = Prism.Bridge.call_receiver(call_node);
+         if (recv == null) {
+           cls.instance_construct_block = lowered_blk;
+         } else if (recv.type == Prism.NodeType.SELF_NODE) {
+           cls.static_construct_block = lowered_blk;
+         } else {
+           cls.class_construct_block = lowered_blk;
+         }
+       }
+       return;
+     }
+
 
       if (mname == "attr_reader" || mname == "attr_writer" || mname == "attr_accessor") {
         //cls.is_gobject = true;
@@ -341,6 +653,8 @@ namespace Ruby2Vala.Parser {
       m.is_delegate = meta.is_delegate;
       m.is_override = meta.is_override;
       m.is_async = meta.is_async;
+      m.is_external = meta.is_extern || (meta.method_decl_name != null);
+
 
 
       m.generic_params.add_all(meta.generic_params);
@@ -816,6 +1130,18 @@ namespace Ruby2Vala.Parser {
           expr_stmt.expr = lower_expr(node);
           return expr_stmt;
       }
+
+      case Prism.NodeType.INTERPOLATED_STRING_NODE : {
+          if (Prism.Bridge.string_is_heredoc(node)) {
+            return new Ir.InlineValaStmt(Prism.Bridge.string_unescaped(node));
+          }
+          var expr_stmt = new Ir.ExprStmt();
+          expr_stmt.expr = lower_expr(node);
+          return expr_stmt;
+      }
+
+
+
 
       case Prism.NodeType.WHILE_NODE
         : case Prism.NodeType.UNTIL_NODE

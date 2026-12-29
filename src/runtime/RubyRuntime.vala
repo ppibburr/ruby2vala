@@ -157,6 +157,24 @@ namespace RubyRuntime {
     return res;
   }
   
+  public static string string_sub (string s, string pat, string rep) {
+    if (pat.length == 0) return rep + s;
+    int idx = s.index_of (pat);
+    if (idx < 0) return s;
+    return s.substring (0, idx) + rep + s.substring (idx + pat.length);
+  }
+  
+  public static string string_repeat (string s, int64 count) {
+    if (count <= 0 || s.length == 0) return "";
+    if (count == 1) return s;
+    var sb = new GLib.StringBuilder.sized ((size_t) (s.length * count));
+    for (int64 i = 0; i < count; i++) {
+      sb.append (s);
+    }
+    return sb.str;
+  }
+  
+  
   public static string string_slice (string s, int64 start, int64 end, bool exclusive) {
     long len = s.length;
     long st = (long) (start < 0 ? len + start : start);
@@ -609,7 +627,9 @@ return this.get_type ().is_a (t);
   }
 
 
-  // Concrete Enumerator: supports Vala `foreach`, Gee.Iterator wrapping, and Generator<G> subclassing
+    public delegate void EachWithIndexFunc<T> (T item, int64 index) throws GLib.Error;
+
+  // Concrete Enumerator: supports Vala `foreach`, Gee.Iterator wrapping, Range iteration, and Generator<G> subclassing
   public class Enumerator<G> : ObjectInstanceEnumerable<G> {
     private Gee.Iterator<G>? _gee_iter = null;
     protected G _iter_val;
@@ -619,6 +639,10 @@ return this.get_type ().is_a (t);
 
     public Enumerator.from_gee (Gee.Iterator<G> iter) {
       _gee_iter = iter;
+    }
+
+    public static Enumerator<int64?> from_range (int64 start, int64 end, bool exclusive = false) {
+      return new RangeEnumerator (start, end, exclusive);
     }
 
     public virtual Enumerator<G> iterator () {
@@ -642,7 +666,42 @@ return this.get_type ().is_a (t);
         block (this.get ());
       }
     }
+
+    public virtual void with_index (EachWithIndexFunc<G> block) throws GLib.Error {
+      int64 idx = 0;
+      while (this.next ()) {
+        block (this.get (), idx++);
+      }
+    }
   }
+
+  public class RangeEnumerator : Enumerator<int64?> {
+    private int64 _cur;
+    private int64 _end;
+    private bool _exclusive;
+    private bool _started = false;
+
+    public RangeEnumerator (int64 start, int64 end, bool exclusive) {
+      _cur = start;
+      _end = end;
+      _exclusive = exclusive;
+    }
+
+    public override bool next () throws GLib.Error {
+      if (_started) {
+        _cur++;
+      } else {
+        _started = true;
+      }
+      bool ok = _exclusive ? (_cur < _end) : (_cur <= _end);
+      if (ok) {
+        _iter_val = _cur;
+        return true;
+      }
+      return false;
+    }
+  }
+
 
   // =========================================================================
   // 3. Coroutine Generator<G> : Enumerator<G>

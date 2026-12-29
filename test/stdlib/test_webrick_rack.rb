@@ -7,7 +7,7 @@ class HelloRackApp
   # @param env [Hash<String, String>]
   # @return [Dynamic]
   def call(env)
-    req = Ruby::Rack::Request.new(env)
+    req = Ruby::Rack::Request.from_env(env)
     return Ruby::Rack::Response.with_headers("rack:#{req.request_method}:#{req.path_info}", 200, { "Content-Type" => "text/plain" })
   end
 end
@@ -75,6 +75,8 @@ class TestWebrickRack < RubyFullObject
     srv.shutdown
   end
 end
+
+
 
 base_app = HelloRackApp.new
 wrapped_app = Ruby::Rack::HeaderMiddleware.new(base_app, "X-Powered-By", "Ruby2Vala")

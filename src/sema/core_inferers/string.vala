@@ -34,6 +34,13 @@ namespace Ruby2Vala.Sema {
           ctx.stop(call.inferred_type);
           return;
         }
+        
+        if (call.method_name == "*" && call.args.size == 1) {
+         call.inferred_type = RbType.string();
+         ctx.stop(call.inferred_type);
+         return;
+       }
+
 
         if (call.method_name == "[]") {
           call.inferred_type = RbType.string();
@@ -63,9 +70,10 @@ namespace Ruby2Vala.Sema {
           return;
         }
 
-        // 6. String-returning transformations (`upcase`, `downcase`, `strip`, `chomp`, `trim`, `gsub`, `sub`, `replace`, `reverse`, `squeeze`, `tr`)
+        // 6. String-returning transformations (`upcase`, `downcase`, `strip`, `lstrip`, `rstrip`, `chomp`, `trim`, `gsub`, `sub`, `replace`, `reverse`, `squeeze`, `tr`)
         if (call.method_name == "upcase" || call.method_name == "downcase" ||
-            call.method_name == "strip"  || call.method_name == "chomp" ||
+            call.method_name == "strip"  || call.method_name == "lstrip" ||
+            call.method_name == "rstrip" || call.method_name == "chomp" ||
             call.method_name == "trim"   || call.method_name == "gsub" ||
             call.method_name == "sub"    || call.method_name == "replace" ||
             call.method_name == "reverse" || call.method_name == "capitalize") {
@@ -73,6 +81,7 @@ namespace Ruby2Vala.Sema {
           ctx.stop(call.inferred_type);
           return;
         }
+
 
         // 7. Boolean predicates (`include?`, `start_with?`, `end_with?`, `empty?`, `ascii_only?`)
         if (call.method_name == "include?" || call.method_name == "start_with?" ||

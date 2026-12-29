@@ -122,16 +122,18 @@ namespace RubyRuntime {
                 }
             }
             ;
-            var summary = string.joinv (", ", labels.to_array ());
+            var _jsb_3 = new GLib.StringBuilder ();
+            for (int _ji_4 = 0; _ji_4 < labels.size; _ji_4++) { if (_ji_4 > 0) _jsb_3.append (", "); _jsb_3.append (labels.get (_ji_4)); }
+            var summary = _jsb_3.str;
             this._specs.add (new RubyRuntime.OptionSpec (short_f, long_f, takes_arg, optional_arg, summary, desc, block));
             return this;
         }
 
 
         public virtual string to_s () {
-            var _arr_3 = new Gee.ArrayList<string> ();
-            _arr_3.add (this.banner);
-            Gee.ArrayList<string> lines = _arr_3;
+            var _arr_5 = new Gee.ArrayList<string> ();
+            _arr_5.add (this.banner);
+            Gee.ArrayList<string> lines = _arr_5;
                         foreach (var spec in this._specs) {
                         var padded = spec.summary;
                     while ((((int64) padded.length) < 28)) {
@@ -140,13 +142,15 @@ namespace RubyRuntime {
                 lines.add (("    " + padded + " " + spec.desc));
             }
             ;
-            return string.joinv ("\n", lines.to_array ());
+            var _jsb_6 = new GLib.StringBuilder ();
+            for (int _ji_7 = 0; _ji_7 < lines.size; _ji_7++) { if (_ji_7 > 0) _jsb_6.append ("\n"); _jsb_6.append (lines.get (_ji_7)); }
+            return _jsb_6.str;
         }
 
 
         public virtual Gee.ArrayList<string> parse (Gee.ArrayList<string> argv) throws GLib.Error {
-            var _arr_4 = new Gee.ArrayList<string> ();
-            Gee.ArrayList<string> rest = _arr_4;
+            var _arr_8 = new Gee.ArrayList<string> ();
+            Gee.ArrayList<string> rest = _arr_8;
             int64 i = 0;
             var stop_parsing = false;
             while ((i < ((int64) argv.size))) {
@@ -254,8 +258,8 @@ namespace RubyRuntime {
 
 
         public virtual Gee.ArrayList<string> parse_bang (Gee.ArrayList<string>? argv = null) throws GLib.Error {
-            var _arr_5 = new Gee.ArrayList<string> ();
-            Gee.ArrayList<string> input = _arr_5;
+            var _arr_9 = new Gee.ArrayList<string> ();
+            Gee.ArrayList<string> input = _arr_9;
             if ((argv != null)) {
                     foreach (var a in argv) {
                     input.add (a);
@@ -275,7 +279,7 @@ namespace RubyRuntime {
                 }
                 ;
             }
-              RubyRuntime._argv_ = RubyRuntime.to_strv (((Gee.List<string>) rest));
+              RubyRuntime._argv_ = RubyRuntime.to_strv (((Gee.List<string>) (rest)));
             return rest;
         }
 

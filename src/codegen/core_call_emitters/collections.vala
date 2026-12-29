@@ -52,6 +52,7 @@ namespace Ruby2Vala.Codegen {
                                ctx.receiver.inferred_type.class_name.has_prefix("GLib.SList") ||
                                ctx.receiver.inferred_type.class_name.has_prefix("Gee.ArrayList")));
 
+        // #each. iterate over receiver
         if (call.method_name == "each" && call.iterator_block != null &&
             (rkind == TypeKind.ARRAY || rkind == TypeKind.VALA_ARRAY || is_list_class)) {
           var item_var = call.block_params.size > 0
@@ -66,6 +67,15 @@ namespace Ruby2Vala.Codegen {
 
           return ctx.stop("");
         }
+        
+       // #each. return Enumerator on bare each 
+       if (call.method_name == "each" && call.iterator_block == null && call.args.size == 0 &&
+           (rkind == TypeKind.ARRAY || (rkind == TypeKind.CLASS && ctx.receiver.inferred_type.class_name != null &&
+                                        ctx.receiver.inferred_type.class_name.has_prefix("Gee.ArrayList")))) {
+         var vtype = call.inferred_type.to_vala_type();
+         return ctx.stop(@"new $vtype.from_gee ($rcode.iterator ())");
+       }
+        
 
         if (rkind == TypeKind.ARRAY || rkind == TypeKind.VALA_ARRAY) {
           if (call.method_name == "to_array" && call.args.size == 0 && rkind == TypeKind.ARRAY) {
@@ -165,11 +175,16 @@ namespace Ruby2Vala.Codegen {
 
             // Fast path: already string elements
             if (elem_t.kind == TypeKind.STRING) {
-              string arr_expr = (rkind == TypeKind.VALA_ARRAY)
-                                ? rcode
-                                : @"$rcode.to_array ()";
-              return ctx.stop(@"string.joinv ($sep, $arr_expr)");
+              if (rkind == TypeKind.VALA_ARRAY) {
+                return ctx.stop(@"string.joinv ($sep, $rcode)");
+              }
+              var sb_v = @"_jsb_$(emitter.temp_counter++)";
+              var idx_v = @"_ji_$(emitter.temp_counter++)";
+              emitter.emit_pre_stmt(@"var $sb_v = new GLib.StringBuilder ();");
+              emitter.emit_pre_stmt(@"for (int $idx_v = 0; $idx_v < $rcode.size; $idx_v++) { if ($idx_v > 0) $sb_v.append ($sep); $sb_v.append ($rcode.get ($idx_v)); }");
+              return ctx.stop(@"$sb_v.str");
             }
+
 
             // Coercion path: stringify int64 / float / bool / RbValue / Object elements
             int id = emitter.temp_counter++;

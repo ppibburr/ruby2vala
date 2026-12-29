@@ -225,9 +225,10 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
        if (current_class == null) {
          return in_r2v_main_run ? @"this._$raw" : @"R2VMain.instance._$raw";
        }
-       return is_auto_accessor_property(current_class, raw)
-              ? @"this.$raw"
+       return (current_class.is_struct || is_auto_accessor_property(current_class, raw))
+              ? @"this.$(escape_vala_ident (raw))"
               : @"this._$raw";
+
      }
 
      if (kind == Ir.AssignTargetKind.CVAR) {
@@ -501,7 +502,7 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
     }
 
 
-    private bool is_fundamental_instance (RbType t) {
+    internal bool is_fundamental_instance (RbType t) {
       if (t.kind != TypeKind.CLASS || t.class_name == null) return false;
       string? cur = t.class_name;
       int depth = 0;
@@ -540,6 +541,7 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
 
 
     private void emit_class (Ir.ClassDecl cls) {
+      if (cls.is_external) return;
       current_class = cls;
 
       bool has_ns = (cls.namespace_name != null && cls.namespace_name.length > 0);
@@ -560,7 +562,12 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
                     ? @"<$(string.joinv (", ", cls.generic_params.to_array ()))>"
                     : "";
 
-      if (cls.is_interface) {
+       if (cls.is_struct) {
+         emit_line(@"public struct $(cls.name)$(gen_suffix) {");
+       }
+  
+       else if (cls.is_interface) {
+
         var base_classes = new Gee.ArrayList<string> ();
         var ordered_ifaces = new Gee.ArrayList<string> ();
         var visited = new Gee.HashSet<string> ();
@@ -578,14 +585,32 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
                               : @"public interface $(cls.name)$(gen_suffix) {";
         emit_line(iface_header);
       }
-      else {
+      
+            else {
         var base_classes = new Gee.ArrayList<string> ();
         var ordered_ifaces = new Gee.ArrayList<string> ();
         var visited = new Gee.HashSet<string> ();
 
         if (cls.super_class != null) {
           base_classes.add(cls.super_class);
-          visited.add(cls.super_class);
+          add_canonical_visited(cls.super_class, visited);
+
+          // Mark entire ancestor class & interface hierarchy as already satisfied
+          string? anc = cls.super_class;
+          var anc_guard = new Gee.HashSet<string> ();
+          while (anc != null && !anc_guard.contains(anc)) {
+            anc_guard.add(anc);
+            add_canonical_visited(anc, visited);
+            var asym = lookup_class_any(anc);
+            if (asym == null) break;
+            if (asym.decl.is_gobject) {
+              add_canonical_visited("GLib.Object", visited);
+            }
+            foreach (var a_iface in asym.decl.interfaces) {
+              add_canonical_visited(a_iface, visited);
+            }
+            anc = asym.decl.super_class;
+          }
         }
 
         foreach (var iface in cls.interfaces) {
@@ -605,6 +630,7 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
                         : @"public class $(cls.name)$(gen_suffix) {";
         emit_line(header);
       }
+
 
 
 
@@ -652,151 +678,203 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
         emit_line("");
       }
 
+     if (cls.is_struct) {
+       foreach (var prop in cls.properties) {
+         var t = prop.rb_type.to_vala_type();
+         var pname = escape_vala_ident(prop.name);
+         declared_fields.add(prop.name);
+         emit_line(@"public $t $pname;");
+       }
+       foreach (var field in cls.fields) {
+         if (declared_fields.contains(field.name)) continue;
+         declared_fields.add(field.name);
+         var t = field.rb_type.to_vala_type();
+         var fname = escape_vala_ident(field.name);
+         emit_line(@"public $t $fname;");
+       }
+       if (cls.properties.size > 0 || cls.fields.size > 0) emit_line("");
+     } else {
+       // existing class/interface property emission...
+     
 
 
-      // Properties (attr_reader / attr_writer / attr_accessor / @property / @get / @set)
-      foreach (var prop in cls.properties) {
-        var t = prop.rb_type.to_vala_type();
-        var backing = @"_$(prop.name)";
+        // Properties (attr_reader / attr_writer / attr_accessor / @property / @get / @set)
+        foreach (var prop in cls.properties) {
+          var t = prop.rb_type.to_vala_type();
+          var backing = @"_$(prop.name)";
 
-                if (cls.is_interface) {
-          bool is_gobject_iface = cls.interfaces.contains("GLib.Object") || cls.is_gobject;
-          if (is_gobject_iface) {
-            bool is_str = (prop.rb_type.kind == TypeKind.STRING);
-            string get_kw = is_str ? "owned get" : "get";
-            emit_line(@"public $t $(prop.name) {");
-            indent_level++;
-            if (prop.has_getter) {
-              emit_line(@"$get_kw {");
+                  if (cls.is_interface) {
+            bool is_gobject_iface = cls.interfaces.contains("GLib.Object") || cls.is_gobject;
+            if (is_gobject_iface) {
+              bool is_str = (prop.rb_type.kind == TypeKind.STRING);
+              string get_kw = is_str ? "owned get" : "get";
+              emit_line(@"public $t $(prop.name) {");
               indent_level++;
-              emit_line(@"var v = Value (typeof ($t));");
-              emit_line(@"this.get_property (\"$(prop.name)\", ref v);");
-              if (is_str) {
-                emit_line("return (string) v;");
+              if (prop.has_getter) {
+                emit_line(@"$get_kw {");
+                indent_level++;
+                emit_line(@"var v = Value (typeof ($t));");
+                emit_line(@"this.get_property (\"$(prop.name)\", ref v);");
+                if (is_str) {
+                  emit_line("return (string) v;");
+                }
+                else {
+                  emit_line(@"return (($t) v);");
+                }
+                indent_level--;
+                emit_line("}");
               }
-              else {
-                emit_line(@"return (($t) v);");
+              if (prop.has_setter) {
+                emit_line("set {");
+                indent_level++;
+                emit_line(@"var v = Value (typeof ($t));");
+                if (is_str) {
+                  emit_line("v.set_string (value);");
+                }
+                else {
+                  emit_line("v = value;");
+                }
+                emit_line(@"this.set_property (\"$(prop.name)\", v);");
+                indent_level--;
+                emit_line("}");
               }
               indent_level--;
               emit_line("}");
-            }
-            if (prop.has_setter) {
-              emit_line("set {");
-              indent_level++;
-              emit_line(@"var v = Value (typeof ($t));");
-              if (is_str) {
-                emit_line("v.set_string (value);");
-              }
-              else {
-                emit_line("v = value;");
-              }
-              emit_line(@"this.set_property (\"$(prop.name)\", v);");
-              indent_level--;
-              emit_line("}");
-            }
-            indent_level--;
-            emit_line("}");
-          }
-          else {
-            string acc = "";
-            if (prop.has_getter && prop.has_setter) acc = "get; set;";
-            else if (prop.has_getter) acc = "get;";
-            else if (prop.has_setter) acc = "set;";
-            emit_line(@"public abstract $t $(prop.name) { $acc }");
-          }
-          continue;
-        }
-
-
-        var g_method = custom_getters.has_key(prop.name) ? custom_getters[prop.name] : null;
-        var s_method = custom_setters.has_key(prop.name) ? custom_setters[prop.name] : null;
-        bool is_static_prop = (g_method != null && g_method.is_static) || (s_method != null && s_method.is_static);
-        string stat_prefix = is_static_prop ? "static " : "";
-
-        if (g_method != null || s_method != null) {
-          emit_line(@"public $stat_prefix$t $(prop.name) {");
-          indent_level++;
-
-          if (g_method != null && g_method.body != null) {
-            emit_line("get {");
-            indent_level++;
-            var prev_m = current_method;
-            current_method = g_method;
-            foreach (var stmt in g_method.body.statements) {
-              emit_stmt(stmt);
-            }
-            current_method = prev_m;
-            indent_level--;
-            emit_line("}");
-          }
-
-          if (s_method != null && s_method.body != null) {
-            emit_line("set {");
-            indent_level++;
-            var prev_m = current_method;
-            current_method = s_method;
-            if (s_method.params.size > 0 && s_method.params[0].name != "value") {
-              var pname = escape_vala_ident(s_method.params[0].name);
-              emit_line(@"var $pname = value;");
-            }
-            foreach (var stmt in s_method.body.statements) {
-              emit_stmt(stmt);
-            }
-            current_method = prev_m;
-            indent_level--;
-            emit_line("}");
-          }
-
-          indent_level--;
-          emit_line("}");
-        }
-        else if (prop.has_getter && prop.has_setter) {
-          if (resolve_is_backing_field(cls, prop.name)) {
-            declared_fields.add(backing);
-            if (prop.rb_type.kind == TypeKind.ARRAY || prop.rb_type.kind == TypeKind.HASH) {
-              emit_line(@"protected $t $backing = new $t ();");
             }
             else {
-              emit_line(@"protected $t $backing;");
+              string acc = "";
+              if (prop.has_getter && prop.has_setter) acc = "get; set;";
+              else if (prop.has_getter) acc = "get;";
+              else if (prop.has_setter) acc = "set;";
+              emit_line(@"public abstract $t $(prop.name) { $acc }");
             }
-            emit_line(@"public $t $(prop.name) { get { return this.$backing; } set { this.$backing = value; } }");
+            continue;
           }
-          else if (prop.rb_type.kind == TypeKind.ARRAY || prop.rb_type.kind == TypeKind.HASH) {
-            emit_line(@"public $t $(prop.name) { get; set; default = new $t (); }");
+        
+
+          var g_method = custom_getters.has_key(prop.name) ? custom_getters[prop.name] : null;
+          var s_method = custom_setters.has_key(prop.name) ? custom_setters[prop.name] : null;
+          bool is_static_prop = (g_method != null && g_method.is_static) || (s_method != null && s_method.is_static);
+          string stat_prefix = is_static_prop ? "static " : "";
+
+          if (g_method != null || s_method != null) {
+            emit_line(@"public $stat_prefix$t $(prop.name) {");
+            indent_level++;
+
+            if (g_method != null && g_method.body != null) {
+              emit_line("get {");
+              indent_level++;
+              var prev_m = current_method;
+              current_method = g_method;
+              foreach (var stmt in g_method.body.statements) {
+                emit_stmt(stmt);
+              }
+              current_method = prev_m;
+              indent_level--;
+              emit_line("}");
+            }
+
+            if (s_method != null && s_method.body != null) {
+              emit_line("set {");
+              indent_level++;
+              var prev_m = current_method;
+              current_method = s_method;
+              if (s_method.params.size > 0 && s_method.params[0].name != "value") {
+                var pname = escape_vala_ident(s_method.params[0].name);
+                emit_line(@"var $pname = value;");
+              }
+              foreach (var stmt in s_method.body.statements) {
+                emit_stmt(stmt);
+              }
+              current_method = prev_m;
+              indent_level--;
+              emit_line("}");
+            }
+
+            indent_level--;
+            emit_line("}");
           }
-          else {
-            emit_line(@"public $t $(prop.name) { get; set; }");
+          else if (prop.has_getter && prop.has_setter) {
+            if (resolve_is_backing_field(cls, prop.name)) {
+              declared_fields.add(backing);
+              if (prop.rb_type.kind == TypeKind.ARRAY || prop.rb_type.kind == TypeKind.HASH) {
+                emit_line(@"protected $t $backing = new $t ();");
+              }
+              else {
+                emit_line(@"protected $t $backing;");
+              }
+              emit_line(@"public $t $(prop.name) { get { return this.$backing; } set { this.$backing = value; } }");
+            }
+            else if (prop.rb_type.kind == TypeKind.ARRAY || prop.rb_type.kind == TypeKind.HASH) {
+              emit_line(@"public $t $(prop.name) { get; set; default = new $t (); }");
+            }
+            else {
+              emit_line(@"public $t $(prop.name) { get; set; }");
+            }
+          }
+
+          else if (prop.has_getter) {
+            declared_fields.add(backing);
+            emit_line(@"protected $t $backing;");
+            emit_line(@"public $t $(prop.name) { get { return this.$backing; } }");
+          }
+          else if (prop.has_setter) {
+            declared_fields.add(backing);
+            emit_line(@"protected $t $backing;");
+            emit_line(@"public $t $(prop.name) { set { this.$backing = value; } }");
           }
         }
 
-        else if (prop.has_getter) {
-          declared_fields.add(backing);
-          emit_line(@"protected $t $backing;");
-          emit_line(@"public $t $(prop.name) { get { return this.$backing; } }");
+        // Fields (@ivar -> protected _ivar, @@cvar -> protected static _s_cvar)
+        foreach (var field in cls.fields) {
+          if (declared_fields.contains(field.name)) continue;
+
+          var raw_prop = field.name.has_prefix("_") ? field.name.substring(1) : field.name;
+          if (!custom_getters.has_key(raw_prop) && !custom_setters.has_key(raw_prop) &&
+              is_auto_accessor_property(cls, raw_prop)) continue;
+
+           declared_fields.add(field.name);
+           var t = field.rb_type.to_vala_type();
+           var stat = field.is_static ? "static " : "";
+           if (field.default_value != null) {
+             emit_line(@"protected $stat$t $(field.name) = $(emit_expr (field.default_value));");
+           } else {
+             emit_line(@"protected $stat$t $(field.name);");
+           }
+
         }
-        else if (prop.has_setter) {
-          declared_fields.add(backing);
-          emit_line(@"protected $t $backing;");
-          emit_line(@"public $t $(prop.name) { set { this.$backing = value; } }");
+
+        if (cls.properties.size > 0 || cls.fields.size > 0)
+          emit_line("");
         }
-      }
 
-      // Fields (@ivar -> protected _ivar, @@cvar -> protected static _s_cvar)
-      foreach (var field in cls.fields) {
-        if (declared_fields.contains(field.name)) continue;
+       if (cls.static_construct_block != null) {
+         emit_line("static construct {");
+         indent_level++;
+         emit_stmt_list(cls.static_construct_block.statements);
+         indent_level--;
+         emit_line("}");
+         emit_line("");
+       }
 
-        var raw_prop = field.name.has_prefix("_") ? field.name.substring(1) : field.name;
-        if (!custom_getters.has_key(raw_prop) && !custom_setters.has_key(raw_prop) &&
-            is_auto_accessor_property(cls, raw_prop)) continue;
+       if (cls.class_construct_block != null) {
+         emit_line("class construct {");
+         indent_level++;
+         emit_stmt_list(cls.class_construct_block.statements);
+         indent_level--;
+         emit_line("}");
+         emit_line("");
+       }
 
-        declared_fields.add(field.name);
-        var t = field.rb_type.to_vala_type();
-        var stat = field.is_static ? "static " : "";
-        emit_line(@"protected $stat$t $(field.name);");
-      }
+       if (cls.instance_construct_block != null) {
+         emit_line("construct {");
+         indent_level++;
+         emit_stmt_list(cls.instance_construct_block.statements);
+         indent_level--;
+         emit_line("}");
+         emit_line("");
+       }
 
-      if (cls.properties.size > 0 || cls.fields.size > 0)
-        emit_line("");
 
       // Methods & Constructors (disambiguate overloaded Ruby methods with `_1`, `_2`, etc.)
       var emitted_method_counts = new Gee.HashMap<string, int> ();
@@ -934,6 +1012,48 @@ emit_line("}");
 current_class = null;
 }
 
+        private Sema.ClassSymbol? lookup_class_any (string name) {
+      if (symtab.classes.has_key(name)) return symtab.classes[name];
+      if (!name.contains(".")) {
+        foreach (var entry in symtab.classes.entries) {
+          if (entry.key.has_suffix(@".$name") || entry.value.decl.name == name) {
+            return entry.value;
+          }
+        }
+      }
+      return null;
+    }
+
+    private void add_canonical_visited (string name, Gee.HashSet<string> visited) {
+      visited.add(name);
+      var csym = lookup_class_any(name);
+      if (csym != null) {
+        visited.add(csym.decl.name);
+        if (csym.decl.namespace_name != null && csym.decl.namespace_name.length > 0) {
+          var qname = csym.decl.name.contains(".")
+                      ? csym.decl.name
+                      : @"$(csym.decl.namespace_name).$(csym.decl.name)";
+          visited.add(qname);
+        }
+      }
+    }
+
+    private bool class_derives_from (string sub_name, string base_name) {
+      var sub_vis = new Gee.HashSet<string> ();
+      string? cur = sub_name;
+      while (cur != null && !sub_vis.contains(cur)) {
+        add_canonical_visited(cur, sub_vis);
+        if (sub_vis.contains(base_name)) return true;
+        var bsym = lookup_class_any(base_name);
+        if (bsym != null && sub_vis.contains(bsym.decl.name)) return true;
+        var csym = lookup_class_any(cur);
+        if (csym == null) break;
+        if (csym.decl.is_gobject && (base_name == "GLib.Object" || base_name == "Object")) return true;
+        cur = csym.decl.super_class;
+      }
+      return false;
+    }
+
     private void collect_prereqs_topo (
       string iface_name,
       Gee.ArrayList<string> base_classes,
@@ -941,15 +1061,30 @@ current_class = null;
       Gee.HashSet<string> visited
     ) {
       if (visited.contains(iface_name)) return;
-      visited.add(iface_name);
+      var csym = lookup_class_any(iface_name);
+      if (csym != null && visited.contains(csym.decl.name)) return;
+      add_canonical_visited(iface_name, visited);
 
-      var csym = symtab.classes.has_key(iface_name) ? symtab.classes[iface_name] : null;
       bool is_class = (iface_name == "GLib.Object") ||
                       (csym != null && !csym.is_interface && !csym.is_struct && !csym.is_enum);
 
       if (is_class) {
-        if (!base_classes.contains(iface_name)) {
+        if (base_classes.size == 0) {
           base_classes.add(iface_name);
+        } else {
+          var existing = base_classes.get(0);
+          if (class_derives_from(existing, iface_name)) {
+            // Existing superclass or prerequisite already satisfies `iface_name`
+            return;
+          }
+          if (class_derives_from(iface_name, existing)) {
+            // `iface_name` is more derived than `existing`; promote `base_classes[0]`
+            base_classes.set(0, iface_name);
+            return;
+          }
+          if (!base_classes.contains(iface_name)) {
+            base_classes.add(iface_name);
+          }
         }
         return;
       }
@@ -965,6 +1100,7 @@ current_class = null;
         ordered_ifaces.add(iface_name);
       }
     }
+
 
 
     private bool is_non_gobject_type_instance (RbType t) {
@@ -1055,9 +1191,15 @@ current_class = null;
       string mname = Sema.sanitize_rb_ident(m.emit_name ?? m.name);
       string ret_str = "";
 
-      if (m.is_constructor) {
-        mname = current_class != null ? current_class.name : mname;
-      }
+   if (m.is_constructor) {
+     if (current_class != null && m.emit_name != null && m.emit_name.length > 0 && m.emit_name != "initialize") {
+       mname = @"$(current_class.name).$(Sema.sanitize_rb_ident (m.emit_name))";
+     } else {
+       mname = current_class != null ? current_class.name : mname;
+     }
+   }
+
+
       else {
         ret_str = m.return_type.to_vala_type() + " ";
       }
@@ -2022,8 +2164,13 @@ current_class = null;
         var args_code = emit_arg_list(sup.args);
 
         if (current_method != null && current_method.is_constructor) {
+          if (sup.named_ctor_name != null && sup.named_ctor_name.length > 0 && sup.named_ctor_name != "initialize") {
+            return @"base.$(Sema.sanitize_rb_ident (sup.named_ctor_name)) ($args_code)";
+          }
           return @"base ($args_code)";
         }
+
+
         var mname = current_method != null ? current_method.name : "";
         return @"base.$mname ($args_code)";
       }
@@ -2070,7 +2217,7 @@ current_class = null;
 
         bool needs_fallback_ret = false;
 
-        if (expected_ret != null && expected_ret.kind != TypeKind.VOID && expected_ret.kind != TypeKind.UNKNOWN) {
+                if (expected_ret != null && expected_ret.kind != TypeKind.VOID && expected_ret.kind != TypeKind.UNKNOWN) {
           var stmts = lam.body.statements;
 
           if (stmts.size == 0) {
@@ -2078,6 +2225,23 @@ current_class = null;
           }
           else {
             var last = stmts.get(stmts.size - 1);
+
+            if (last is Ir.ExprStmt) {
+              var estmt = (Ir.ExprStmt) last;
+              if (!estmt.is_implicit_return && estmt.expr.inferred_type.kind != TypeKind.VOID) {
+                estmt.is_implicit_return = true;
+              }
+              if (estmt.is_implicit_return &&
+                  estmt.expr.inferred_type.kind != TypeKind.UNKNOWN &&
+                  estmt.expr.inferred_type.kind != expected_ret.kind) {
+                if (expected_ret.kind == TypeKind.DYNAMIC) {
+                  estmt.expr.cast_to = RbType.dyn();
+                } else if (estmt.expr.inferred_type.kind == TypeKind.DYNAMIC) {
+                  estmt.expr.cast_to = expected_ret;
+                }
+              }
+            }
+
             bool already_returns = (last is Ir.ReturnStmt) ||
                        (last is Ir.NextStmt) ||
                        (last is Ir.ExprStmt && ((Ir.ExprStmt) last).is_implicit_return);
@@ -2086,13 +2250,16 @@ current_class = null;
           }
         }
 
+
         var param_str = string.joinv(", ", header_names.to_array());
         string? fallback_ret = null;
 
+        
         if (needs_fallback_ret && expected_ret != null) {
           if (expected_ret.kind == TypeKind.DYNAMIC) {
-            fallback_ret = expected_ret.is_nullable ? "return null;" : "return new RbValue ();";
+            fallback_ret = expected_ret.is_nullable ? "return null;" : "return RbValue.NIL;";
           }
+
           else if (expected_ret.kind == TypeKind.INT || expected_ret.kind == TypeKind.FLOAT) {
             fallback_ret = "return 0;";
           }
@@ -2174,7 +2341,10 @@ current_class = null;
          if (current_class == null) {
            return in_r2v_main_run ? @"this._$raw" : @"R2VMain.instance._$raw";
          }
-         return is_auto_accessor_property(current_class, raw) ? @"this.$raw" : @"this._$raw";
+         return (current_class.is_struct || is_auto_accessor_property(current_class, raw))
+              ? @"this.$(escape_vala_ident (raw))"
+              : @"this._$raw";
+
        }
 
        if (v.kind == Ir.AssignTargetKind.CVAR) {
@@ -2189,13 +2359,14 @@ current_class = null;
       if (expr is Ir.BinaryExpr) {
         var bin = (Ir.BinaryExpr) expr;
 
-        if (bin.op == "%" && bin.left.inferred_type.kind == TypeKind.STRING) {
-          var fmt_call = new Ir.CallExpr();
-          fmt_call.receiver = bin.left;
-          fmt_call.method_name = "%";
-          fmt_call.args.add(bin.right);
-          return emit_call(fmt_call);
+        if ((bin.op == "%" || bin.op == "*") && bin.left.inferred_type.kind == TypeKind.STRING) {
+          var str_call = new Ir.CallExpr();
+          str_call.receiver = bin.left;
+          str_call.method_name = bin.op;
+          str_call.args.add(bin.right);
+          return emit_call(str_call);
         }
+
 
         if (bin.resolved_method != null) {
 
@@ -2743,7 +2914,7 @@ current_class = null;
         : return @"new RbValue.from_float ($code)";
 
       case TypeKind.BOOL
-        : return @"new RbValue.from_bool ($code)";
+        : return @"RbValue.of_bool ($code)";
 
       case TypeKind.STRING
         : return @"new RbValue.from_string ($code)";
@@ -3364,14 +3535,15 @@ current_class = null;
 
       // Boxing into RbValue
       if (to.kind == TypeKind.DYNAMIC && from.kind != TypeKind.DYNAMIC) {
-        if (from.kind == TypeKind.NIL) return "new RbValue ()";
+        if (from.kind == TypeKind.NIL) return "RbValue.NIL";
         if (from.kind == TypeKind.STRING) return @"new RbValue.from_string ($code)";
         if (from.kind == TypeKind.INT || from.kind == TypeKind.CINT) return @"new RbValue.from_int ($code)";
         if (from.kind == TypeKind.FLOAT) return @"new RbValue.from_float ($code)";
-        if (from.kind == TypeKind.BOOL) return @"new RbValue.from_bool ($code)";
+        if (from.kind == TypeKind.BOOL) return @"RbValue.of_bool ($code)";
         if (is_fundamental_instance(from)) return @"new RbValue.from_instance ($code)";
         return @"new RbValue.from_object ($code)";
       }
+
 
       // Unboxing from RbValue
       if (from.kind == TypeKind.DYNAMIC) {
@@ -3410,7 +3582,8 @@ current_class = null;
       // Vala forbids `unowned` inside cast expressions `((unowned T) x)` -> strip `is_unowned`
       var cast_type = to.copy();
       cast_type.is_unowned = false;
-      return @"(($(cast_type.to_vala_type ())) $code)";
+      return @"(($(cast_type.to_vala_type ())) ($code))";
+
     }
 
 

@@ -304,27 +304,47 @@ task :emit2src do |t|
   ARGV.shift
   s = ARGV[-1]
   if s
-    o = s.gsub(/\.rb$/, ".vala") 
-    
+    o = s.gsub(/\.rb$/, ".vala")
     backup o
-    
     s = File.expand_path(ARGV[-1])
-  
     raise "No Such File: #{s}" unless File.exist? s
-
     o = File.expand_path(o)
-    
-    x = "LEAN=1 ./build/ruby2vala --lean emit #{s} -o #{o}"
-    sh x
+    sh "LEAN=1 ./build/ruby2vala --lean emit #{s} -o #{o}"
   elsif ["bootstrap"] != Rake.application.top_level_tasks
     raise "no file given!"
   end
 end
 
 task :bootstrap => [:emit2src] do
-  x = "./bin/build.sh"
-  sh x
+  unless system("./bin/build.sh")
+    if ARGV[-1] && File.exist?(ARGV[-1])
+      target_vala = ARGV[-1].gsub(/\.rb$/, ".vala")
+      puts "Bootstrap build failed — auto-restoring #{target_vala} from backup..."
+      restore(target_vala, -1)
+    end
+    abort("Bootstrap compilation failed (source restored).")
+  end
 end
+
+task "e" do
+  args = ARGV.drop(1)
+  
+  # Register each argument as a blank task so Rake doesn't raise an error
+  args.each { |arg| task arg.to_sym do ; end }
+  
+  code = args[0]
+  puts code = %("#{code.gsub('"', '\"')}").undump
+
+  File.open(f="/tmp/r2v__e__#{Time.now.usec}.rb", "w") do |o| 
+    o.puts code 
+  end
+  
+  t = f.gsub(/\.rb$/, "")
+  sh "build/ruby2vala emit #{f} 1>&2"
+  sh "build/ruby2vala build #{f} -o #{t}"
+  sh t
+end
+
 
 task :restore do
   ARGV.shift

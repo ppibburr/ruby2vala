@@ -1,7 +1,42 @@
 namespace Ruby2Vala {
   internal static RbType? resolve_cast_target_type (Ir.Expr? recv, Sema.SymbolTable symtab, string? current_ns = null) {
+    // Support parameterized generic cast targets: `Gee::List[String] >> x`, `Array[Integer] >> x`, `Box[String].as?(x)`
+    if (recv is Ir.CallExpr) {
+      var call = (Ir.CallExpr) recv;
+      if (call.method_name == "[]" && call.args.size >= 1 && call.receiver is Ir.VarRefExpr) {
+        var base_t = resolve_cast_target_type(call.receiver, symtab, current_ns);
+        string? base_name = null;
+        if (base_t != null && base_t.kind == TypeKind.CLASS && base_t.class_name != null) {
+          base_name = base_t.class_name;
+        } else {
+          var raw_base = ((Ir.VarRefExpr) call.receiver).name;
+          if (raw_base == "Array") base_name = "Gee.ArrayList";
+          else if (raw_base == "Hash") base_name = "Gee.HashMap";
+        }
+        if (base_name != null) {
+          var gargs = new Gee.ArrayList<string> ();
+          var targs = new Gee.ArrayList<RbType> ();
+          for (int i = 0; i < call.args.size; i++) {
+            var arg_expr = call.args.get(i);
+            RbType? arg_t = resolve_cast_target_type(arg_expr, symtab, current_ns);
+            if (arg_t == null && arg_expr is Ir.VarRefExpr) {
+              arg_t = Parser.YardMeta.parse_type(((Ir.VarRefExpr) arg_expr).name);
+            }
+            if (arg_t == null) arg_t = RbType.dyn();
+            targs.add(arg_t);
+            gargs.add(arg_t.to_generic_arg());
+          }
+          var full_t = new RbType(TypeKind.CLASS, @"$base_name<$(string.joinv (", ", gargs.to_array ()))>");
+          full_t.type_args.add_all(targs);
+          return full_t;
+        }
+      }
+      return null;
+    }
+
     if (!(recv is Ir.VarRefExpr)) return null;
     var name = ((Ir.VarRefExpr) recv).name;
+
 
     if (name == null || name.length == 0) return null;
 

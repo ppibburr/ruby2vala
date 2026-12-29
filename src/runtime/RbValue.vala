@@ -10,6 +10,34 @@ namespace RubyRuntime {
     private Object? _obj;
     private BasicObjectInstance? _inst;
 
+    private static RbValue? _nil_singleton = null;
+    private static RbValue? _true_singleton = null;
+    private static RbValue? _false_singleton = null;
+
+    public static RbValue NIL {
+      get {
+        if (_nil_singleton == null) _nil_singleton = new RbValue ();
+        return _nil_singleton;
+      }
+    }
+
+    public static RbValue TRUE {
+      get {
+        if (_true_singleton == null) _true_singleton = new RbValue.from_bool (true);
+        return _true_singleton;
+      }
+    }
+
+    public static RbValue FALSE {
+      get {
+        if (_false_singleton == null) _false_singleton = new RbValue.from_bool (false);
+        return _false_singleton;
+      }
+    }
+
+    public static RbValue of_bool (bool v) {
+      return v ? TRUE : FALSE;
+    }
 
     public RbValue () {
       _tag = Tag.NIL;
@@ -177,35 +205,36 @@ namespace RubyRuntime {
             var raw_list = (Gee.ArrayList<void*>) _obj;
             var etype = raw_list.element_type;
             if (idx < 0) idx += raw_list.size;
-            if (idx < 0 || idx >= raw_list.size) return new RbValue ();
+            if (idx < 0 || idx >= raw_list.size) return RbValue.NIL;
 
             if (etype == typeof (RbValue)) {
               var list = (Gee.ArrayList<RbValue>) _obj;
-              return list.get (idx) ?? new RbValue ();
+              return list.get (idx) ?? RbValue.NIL;
             }
             if (etype == typeof (int64)) {
               var list = (Gee.ArrayList<int64?>) _obj;
               var v = list.get (idx);
-              return v != null ? new RbValue.from_int (v) : new RbValue ();
+              return v != null ? new RbValue.from_int (v) : RbValue.NIL;
             }
             if (etype == typeof (double)) {
               var list = (Gee.ArrayList<double?>) _obj;
               var v = list.get (idx);
-              return v != null ? new RbValue.from_float (v) : new RbValue ();
+              return v != null ? new RbValue.from_float (v) : RbValue.NIL;
             }
             if (etype == typeof (bool)) {
               var list = (Gee.ArrayList<bool?>) _obj;
               var v = list.get (idx);
-              return v != null ? new RbValue.from_bool (v) : new RbValue ();
+              return v != null ? RbValue.of_bool (v) : RbValue.NIL;
             }
             if (etype == typeof (string)) {
               var list = (Gee.ArrayList<string>) _obj;
               var v = list.get (idx);
-              return v != null ? new RbValue.from_string (v) : new RbValue ();
+              return v != null ? new RbValue.from_string (v) : RbValue.NIL;
             }
             if (etype.is_a (typeof (Object))) {
               var list = (Gee.ArrayList<Object>) _obj;
-              return new RbValue.from_object (list.get (idx));
+              var v = list.get (idx);
+              return v != null ? new RbValue.from_object (v) : RbValue.NIL;
             }
           }
         }
@@ -216,22 +245,23 @@ namespace RubyRuntime {
             var vtype = raw_map.value_type;
             if (vtype == typeof (RbValue)) {
               var map = (Gee.HashMap<string, RbValue>) _obj;
-              return map.has_key (k) ? (map.get (k) ?? new RbValue ()) : new RbValue ();
+              return map.get (k) ?? RbValue.NIL;
             }
             if (vtype == typeof (string)) {
               var map = (Gee.HashMap<string, string>) _obj;
-              return map.has_key (k) ? new RbValue.from_string (map.get (k)) : new RbValue ();
+              var v = map.get (k);
+              return v != null ? new RbValue.from_string (v) : RbValue.NIL;
             }
             if (vtype == typeof (int64)) {
               var map = (Gee.HashMap<string, int64?>) _obj;
-              if (!map.has_key (k)) return new RbValue ();
               var v = map.get (k);
-              return v != null ? new RbValue.from_int (v) : new RbValue ();
+              return v != null ? new RbValue.from_int (v) : RbValue.NIL;
             }
           }
         }
       }
-      return new RbValue ();
+      return RbValue.NIL;
     }
+
   }
 }

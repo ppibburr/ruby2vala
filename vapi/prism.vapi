@@ -106,7 +106,9 @@ namespace Prism {
       X_STRING_NODE,
       INTERPOLATED_X_STRING_NODE,
       NEXT_NODE,
-      BREAK_NODE
+      BREAK_NODE,
+      CONSTANT_WRITE_NODE,
+      ARGUMENTS_NODE
 
 
 
@@ -470,5 +472,12 @@ namespace Prism {
 
         [CCode (cname = "rb_prism_collect_errors")]
         public static GLib.GenericArray<string> collect_errors (Parser parser, uint8* source_start);
+        
+        [CCode (cname = "rb_prism_const_write_name")]
+        public static string const_write_name (Parser parser, Node node);
+
+        [CCode (cname = "rb_prism_const_write_value")]
+        public static unowned Node const_write_value (Node node);
+
 }
 }

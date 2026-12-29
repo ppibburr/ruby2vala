@@ -153,8 +153,12 @@ namespace Ruby2Vala {
                 return ctx.stop(recv_t.is_nullable ? @"($rcode != null)" : "true");
               }
               if (rkind == TypeKind.DYNAMIC) {
-                return ctx.stop(@"($rcode != null && $rcode.as_object () is $target_cls)");
+                bool is_inst = (resolved_t != null && emitter.is_fundamental_instance(resolved_t));
+                return ctx.stop(is_inst
+                                ? @"($rcode != null && $rcode.as_instance () is $target_cls)"
+                                : @"($rcode != null && $rcode.as_object () is $target_cls)");
               }
+
               return ctx.stop(@"($rcode is $target_cls)");
             }
           }
@@ -164,17 +168,18 @@ namespace Ruby2Vala {
             if (rkind == TypeKind.NIL) return ctx.stop("\"nil\"");
             if (rkind == TypeKind.STRING) {
               return ctx.stop(recv_t.is_nullable
-                              ? @"($rcode != null ? @\"\\\"$$$(rcode)\\\"\" : \"nil\")"
-                              : @"@\"\\\"$$$("(")$rcode$(")")\\\"\"");
+                              ? @"($rcode != null ? @\"\\\"$$(($rcode).escape ())\\\"\" : \"nil\")"
+                              : @"@\"\\\"$$(($rcode).escape ())\\\"\"");
             }
             if (rkind == TypeKind.INT || rkind == TypeKind.FLOAT || rkind == TypeKind.BOOL) {
               return ctx.stop(@"($rcode).to_string ()");
             }
             if (rkind == TypeKind.DYNAMIC) {
-              return ctx.stop(@"($rcode != null ? $rcode.to_s () : \"nil\")");
+              return ctx.stop(@"($rcode != null ? ($rcode.is_string () ? @\"\\\"$$(($rcode.to_s ()).escape ())\\\"\" : $rcode.to_s ()) : \"nil\")");
             }
             return ctx.stop(@"($rcode != null ? ($rcode).to_string () : \"nil\")");
           }
+
 
           // 4. `x.tap { |v| ... }` -> `RubyRuntime.tap<T> (x, (v) => { ... })`
           if (mname == "tap" && call.args.size == 0 && call.iterator_block != null) {

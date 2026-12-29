@@ -1,7 +1,27 @@
-# @namespace Ruby2Vala.Parser
 package "src/ast/RbType.vala"
 package "src/ast/IrNodes.vala"
 
+# @namespace Ruby2Vala.Parser
+class YardTagInfo < GLib::Object
+  # @type [String]
+  attr_accessor :category
+  # @type [String]
+  attr_accessor :syntax
+  # @type [String]
+  attr_accessor :summary
+
+  # @param category [String]
+  # @param syntax [String]
+  # @param summary [String]
+  def initialize(category, syntax, summary)
+    @category = category
+    @syntax = syntax
+    @summary = summary
+  end
+end
+
+
+# @namespace Ruby2Vala.Parser
 class YardMeta < GLib::Object
   # @type [Gee.HashMap<String, Ruby2Vala.RbType>]
   attr_reader :params
@@ -42,6 +62,24 @@ class YardMeta < GLib::Object
   attr_accessor :is_set
   # @type [Boolean]
   attr_accessor :is_async
+  # @type [Array<String>] 
+  attr_reader :prerequisites
+  # @type [Boolean]
+  attr_accessor :is_extern
+  # @type [String?]
+  attr_accessor :class_decl_name
+  # @type [String?]
+  attr_accessor :iface_decl_name
+  # @type [String?]
+  attr_accessor :struct_decl_name
+  # @type [String?]
+  attr_accessor :parent_name
+  # @type [Array<String>]
+  attr_reader :included_names
+  # @type [Gee.HashMap<String, Ruby2Vala.RbType>]
+  attr_reader :fields
+  # @type [Boolean]
+  attr_accessor :is_struct
 
   
 
@@ -54,17 +92,96 @@ class YardMeta < GLib::Object
     # @type [Array<String>]
     @generic_params = []
     @yield_params   = []
+    @prerequisites  = []
     @is_gobject  = false
     @is_abstract = false
     @is_signal   = false
     @is_delegate = false
     @is_override = false
     @is_property = false
-    @is_get   = false
-    @is_set   = false
-    @is_async = false
-
+    @is_get    = false
+    @is_set    = false
+    @is_async  = false
+    @is_struct = false
+    @is_extern = false
+    
+    @included_names = []
+    # @type [Gee.HashMap<String, Ruby2Vala.RbType>]
+    @fields = Gee::HashMap["string", "Ruby2Vala.RbType"].new
   end
+
+  # @return [Array<YardTagInfo>]
+  def self.registered_tags
+    # @type [Array<YardTagInfo>]
+    tags = []
+
+    # Types & Signatures
+    tags << YardTagInfo.new("Types & Signatures", "# @param name [Type]", "Declares parameter type (`in` default)")
+    tags << YardTagInfo.new("Types & Signatures", "# @param out name [Type]", "Declares Vala `out` parameter direction")
+    tags << YardTagInfo.new("Types & Signatures", "# @param ref name [Type]", "Declares Vala `ref` parameter direction")
+    tags << YardTagInfo.new("Types & Signatures", "# @return [Type]", "Declares method or delegate return type")
+    tags << YardTagInfo.new("Types & Signatures", "# @type [Type]", "Annotates local variable, constant, or attr type")
+    tags << YardTagInfo.new("Types & Signatures", "# @field name [Type]", "Declares struct or class field type")
+    tags << YardTagInfo.new("Types & Signatures", "# @generic [T, U]", "Declares generic type parameters on class or method")
+    tags << YardTagInfo.new("Types & Signatures", "# @yield [A, B] -> Ret", "Declares block parameter types and return type")
+
+    # Classes, Modules & Structs
+    tags << YardTagInfo.new("Classes & Structs", "# @namespace Foo::Bar", "Wraps declarations in Vala `namespace Foo.Bar`")
+    tags << YardTagInfo.new("Classes & Structs", "# @gobject", "Inherits class from `GLib.Object`")
+    tags << YardTagInfo.new("Classes & Structs", "# @struct", "Emits `class` (or `Struct.new`) as a Vala value `struct`")
+    tags << YardTagInfo.new("Classes & Structs", "# @abstract", "Marks class or method `abstract` in Vala")
+    tags << YardTagInfo.new("Classes & Structs", "# @override", "Forces `override` modifier on method")
+    tags << YardTagInfo.new("Classes & Structs", "# @pre-req TypeA, TypeB", "Declares interface prerequisites (`: TypeA, TypeB`)")
+    tags << YardTagInfo.new("Classes & Structs", "# @include ModA, ModB", "Includes Vala interfaces in comment-only class decls")
+    tags << YardTagInfo.new("Classes & Structs", "# @parent BaseClass", "Sets superclass in comment-only class decls")
+
+    # Properties & Signals
+    tags << YardTagInfo.new("Properties & Signals", "# @property", "Emits method or attr as a GObject property")
+    tags << YardTagInfo.new("Properties & Signals", "# @get / # @set", "Emits custom GObject property getter or setter")
+    tags << YardTagInfo.new("Properties & Signals", "# @signal", "Emits method declaration as a GObject `signal`")
+
+    # Concurrency & Delegates
+    tags << YardTagInfo.new("Concurrency & Delegates", "# @async", "Emits method as Vala `async` (supports `defer` / `await`)")
+    tags << YardTagInfo.new("Concurrency & Delegates", "# @delegate [Name]", "Declares a Vala `delegate` type signature")
+
+    # C / Vala FFI & Standalone Declarations
+    tags << YardTagInfo.new("FFI & Declarations", "# @extern", "Registers external VAPI/C symbol without emitting body")
+    tags << YardTagInfo.new("FFI & Declarations", "# @method name", "Comment-only method or C extern declaration")
+    tags << YardTagInfo.new("FFI & Declarations", "# @class Name", "Comment-only external class declaration")
+    tags << YardTagInfo.new("FFI & Declarations", "# @iface Name", "Comment-only external interface declaration")
+    tags << YardTagInfo.new("FFI & Declarations", "# @struct Name", "Comment-only external struct declaration")
+
+    return tags
+  end
+
+  # @return [String]
+  def self.format_tags_help
+    # @type [Array<String>]
+    lines = []
+    lines << "Ruby2Vala Supported YARD Tags:"
+    lines << ""
+    current_cat = ""
+    tags = YardMeta.registered_tags
+    i = 0
+    while i < tags.length
+      t = tags[i]
+      if t.category != current_cat
+        lines << "" if current_cat.length > 0
+        lines << "[#{t.category}]"
+        current_cat = t.category
+      end
+      pad = 28 - t.syntax.length
+      spaces = pad > 1 ? (" " * pad) : "  "
+      lines << "  #{t.syntax}#{spaces}#{t.summary}"
+      i += 1
+    end
+    lines << ""
+    lines << "Type Syntax Examples:"
+    lines << "  Integer, Float, Boolean, String, Dynamic, void, CInt, SizeT, UInt8"
+    lines << "  String? (nullable), Array<String>, Hash<String, Integer>, UInt8[]"
+    return lines.join("\n")
+  end
+
 
   # @param lines [Array<String>]
   # @return [YardMeta]
@@ -133,6 +250,21 @@ class YardMeta < GLib::Object
         end
       elsif line.start_with?("@namespace ")
         meta.namespace_name = line[11, line.length - 11].strip.gsub("::", ".")
+      elsif line.start_with?("@pre-req ") || line.start_with?("@pre-reqs ") ||
+            line.start_with?("@prerequisite ") || line.start_with?("@prerequisites ")
+        sp = line.index(" ")
+        if sp != nil
+          rest = line[sp + 1, line.length - sp - 1].strip
+          tstr = YardMeta.extract_bracket_type(rest)
+          raw_list = tstr != nil ? tstr : rest
+          pparts = raw_list.split(",")
+          p_idx = 0
+          while p_idx < pparts.length
+            clean = pparts[p_idx].strip.gsub("::", ".")
+            meta.prerequisites << clean if clean.length > 0 && !meta.prerequisites.contains(clean)
+            p_idx += 1
+          end
+        end
       elsif line.start_with?("@return ")
         tstr = YardMeta.extract_bracket_type(line[8, line.length - 8])
         if tstr != nil
@@ -170,32 +302,87 @@ class YardMeta < GLib::Object
 
       elsif line.start_with?("@type ")
         tstr = YardMeta.extract_bracket_type(line[6, line.length - 6])
+      
         if tstr != nil
           meta.var_type = YardMeta.parse_type(tstr)
         end
+      
       elsif line.start_with?("@generic ")
         tstr = YardMeta.extract_bracket_type(line[9, line.length - 9])
+      
         if tstr != nil
           gparts = tstr.split(",")
           g_idx = 0
+      
           while g_idx < gparts.length
             clean = gparts[g_idx].strip
+      
             if clean.length > 0 && !meta.generic_params.contains(clean)
               meta.generic_params << clean
             end
+      
             g_idx += 1
           end
         end
+      
       elsif line == "@override" || line.start_with?("@override ")
         meta.is_override = true
+      
       elsif line.start_with?("@method ")
         mname = line[8, line.length - 8].strip
+      
         if mname.start_with?("::")
           mname = mname[2, mname.length - 2]
         end
+      
         meta.method_decl_name = mname
+      
       elsif line == "@abstract" || line.start_with?("@abstract ")
         meta.is_abstract = true
+      
+      elsif line == "@extern" || line.start_with?("@extern ")
+        meta.is_extern = true
+      
+      elsif line.start_with?("@class ")
+        meta.class_decl_name = line[7, line.length - 7].strip
+      
+      elsif line.start_with?("@iface ") || line.start_with?("@interface ")
+        sp = line.index(" ")
+        meta.iface_decl_name = line[sp + 1, line.length - sp - 1].strip if sp != nil
+      elsif line == "@struct"
+        meta.is_struct = true
+      elsif line.start_with?("@struct ")
+        meta.struct_decl_name = line[8, line.length - 8].strip
+      elsif line.start_with?("@parent ")
+        meta.parent_name = line[8, line.length - 8].strip.gsub("::", ".")
+        
+      elsif line.start_with?("@includes ") || line.start_with?("@include ")
+        sp = line.index(" ")
+      
+        if sp != nil
+          rest = line[sp + 1, line.length - sp - 1].strip
+          iparts = rest.split(",")
+          i_idx = 0
+      
+          while i_idx < iparts.length
+            clean = iparts[i_idx].strip.gsub("::", ".")
+            meta.included_names << clean if clean.length > 0 && !meta.included_names.contains(clean)
+            i_idx += 1
+          end
+        end
+      
+      elsif line.start_with?("@field ")
+        rest = line[7, line.length - 7].strip
+        sp = rest.index(" ")
+      
+        if sp != nil && sp > 0
+          fname = rest[0, sp].strip
+          tstr = YardMeta.extract_bracket_type(rest[sp + 1, rest.length - sp - 1])
+      
+          if tstr != nil
+            meta.fields.set(fname, YardMeta.parse_type(tstr))
+          end
+        end
       end
     end
 

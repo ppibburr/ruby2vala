@@ -15,10 +15,14 @@ namespace Ruby2Vala.Codegen {
         if (rkind == TypeKind.STRING) {
           if (call.args.size == 0) {
             if (call.method_name == "length" || call.method_name == "size") return ctx.stop(@"((int64) $rcode.length)");
+            if (call.method_name == "empty?") return ctx.stop(@"($rcode.length == 0)");
             if (call.method_name == "upcase") return ctx.stop(@"$rcode.up ()");
             if (call.method_name == "downcase") return ctx.stop(@"$rcode.down ()");
             if (call.method_name == "strip" || call.method_name == "chomp") return ctx.stop(@"$rcode.strip ()");
+            if (call.method_name == "lstrip") return ctx.stop(@"$rcode.chug ()");
+            if (call.method_name == "rstrip") return ctx.stop(@"$rcode.chomp ()");
           }
+
 
           if (call.method_name == "split" && call.args.size == 1) {
             var sep = emitter.emit_expr(call.args.get(0));
@@ -51,6 +55,13 @@ namespace Ruby2Vala.Codegen {
             var rep = emitter.emit_expr(call.args.get(1));
             return ctx.stop(@"$rcode.replace ($pat, $rep)");
           }
+          
+          if (call.method_name == "sub" && call.args.size == 2) {
+            var pat = emitter.emit_expr(call.args.get(0));
+            var rep = emitter.emit_expr(call.args.get(1));
+            return ctx.stop(@"RubyRuntime.string_sub ($rcode, $pat, $rep)");
+          }
+
 
           if (call.method_name == "[]" && call.args.size == 2) {
             var start = emitter.emit_expr(call.args.get(0));
@@ -66,6 +77,12 @@ namespace Ruby2Vala.Codegen {
             var excl = rng.is_exclusive ? "true" : "false";
             return ctx.stop(@"RubyRuntime.string_slice ($rcode, $s_code, $e_code, $excl)");
           }
+
+         if (call.method_name == "*" && call.args.size == 1) {
+           var count_expr = call.args.get(0);
+           var count_code = emitter.emit_expr(count_expr);
+           return ctx.stop(@"RubyRuntime.string_repeat ($rcode, (int64) ($count_code))");
+         }
 
           if (call.method_name == "%" && call.args.size == 1) {
             var arg = call.args.get(0);

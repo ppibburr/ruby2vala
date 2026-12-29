@@ -60,6 +60,29 @@ namespace Ruby2Vala.Sema {
           }
         }
 
+       // Blockless `arr.each` -> `RubyRuntime.Enumerator<T>`
+       if (call.method_name == "each" && call.iterator_block == null && call.args.size == 0 && recv_type != null) {
+         bool is_gee_list = (recv_type.kind == TypeKind.CLASS && recv_type.class_name != null &&
+                             recv_type.class_name.has_prefix("Gee.ArrayList"));
+         if (recv_type.kind == TypeKind.ARRAY || is_gee_list) {
+           RbType elem_t = RbType.dyn();
+           if (recv_type.kind == TypeKind.ARRAY && recv_type.type_args.size > 0 && recv_type.type_args.get(0).kind != TypeKind.UNKNOWN) {
+             elem_t = recv_type.type_args.get(0).copy();
+           } else if (is_gee_list && recv_type.class_name != null) {
+             int lt = recv_type.class_name.index_of("<");
+             if (lt > 0 && recv_type.class_name.has_suffix(">")) {
+               var inner = recv_type.class_name.substring(lt + 1, recv_type.class_name.length - lt - 2);
+               inner = inner.replace("weak ", "").replace("unowned ", "").strip();
+               elem_t = Ruby2Vala.Parser.YardMeta.parse_type(inner);
+             }
+           }
+           var et = elem_t.as_nullable().to_vala_type();
+           call.inferred_type = new RbType(TypeKind.CLASS, @"RubyRuntime.Enumerator<$et>");
+           ctx.stop(call.inferred_type);
+           return;
+         }
+       }
+
         
 
         // 5. Collection operators & iterators on ArrayList<T> and T[]

@@ -84,7 +84,12 @@ namespace Ruby2Vala.Ir {
   public class ClassDecl : Node {
     public string name { get; set; }
     public string? super_class { get; set; }
-    
+   // public bool is_interface { get; set; default = false; }
+    public bool is_struct { get; set; default = false; }
+    public Ir.Block? instance_construct_block { get; set; default = null; }
+    public Ir.Block? class_construct_block { get; set; default = null; }
+    public Ir.Block? static_construct_block { get; set; default = null; }
+
     public bool is_gobject { get; set; }     // Triggered by # @gobject or attr_accessor
     public Gee.ArrayList<FieldDecl> fields { get; default = new Gee.ArrayList<FieldDecl> (); }
     public Gee.ArrayList<PropertyDecl> properties { get; default = new Gee.ArrayList<PropertyDecl> (); }
@@ -103,7 +108,9 @@ namespace Ruby2Vala.Ir {
     public string name { get; set; }          // e.g. "_count" or "@@total"
     public bool is_static { get; set; }       // true for @@class_vars
     public RbType rb_type { get; set; }
+    public Expr? default_value { get; set; default = null; }
   }
+
 
   public class PropertyDecl : Node {
     public string name { get; set; }          // From attr_reader / attr_writer / attr_accessor
@@ -318,6 +325,7 @@ namespace Ruby2Vala.Ir {
   }
 
   public class SuperExpr : Expr {
+    public string? named_ctor_name { get; set; default = null; }
     public bool is_forwarding { get; set; }     // true for bare `super`, false for `super(a, b)`
     public Gee.ArrayList<Expr> args { get; default = new Gee.ArrayList<Expr> (); }
     public Gee.HashMap<string, Ir.Expr> named_args {get; set; default = new Gee.HashMap<string, Ir.Expr>();}
@@ -358,6 +366,7 @@ namespace Ruby2Vala.Ir {
   // Method(:name) or obj.method(:name) -> Vala method group reference (`this.name`, `obj.name`)
   public class MethodRefExpr : Expr {
     public Expr? receiver { get; set; }
+    public bool is_super { get; set; default = false; }
     private string? _method_name = "";
     public string? method_name {
       get {

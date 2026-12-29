@@ -96,132 +96,22 @@ namespace Ruby2Vala.Sema {
     public void analyze (Ir.Program prog) throws Error {
       this.current_program = prog;
       this.seen_rest_params.clear();
-      // Pass 1: Register all classes, modules, methods, and global signatures
+
+      // Pass 1: Register external VAPIs, classes, modules, methods, construct blocks, and .rbs overlays
       run_pass_one(prog);
 
-      // Pass 2: Top-level call-site propagation first, then method bodies
-      analyze_stmt_list(prog.main_stmts, new Scope(null), false);
+      // Pass 1.2: Synthesize inherited superclass constructors when a subclass omits `initialize`
+      synthesize_inherited_constructors();
 
-      foreach (var m in prog.top_level_methods) {
-        analyze_method(m);
-      }
+      // Pass 2: Infer variables, call-site params, @ivars, construct blocks, and implicit returns
+      run_pass_two(prog);
 
-      foreach (var cls in prog.classes) {
-        current_class = symtab.classes[cls.name];
+      // Pass 2.5: Iteratively settle unannotated return types, splat/array widening, and block delegates
+      run_pass_two_point_five(prog);
 
-        foreach (var m in cls.methods) {
-          analyze_method(m);
-        }
-        current_class = null;
-      }
-
-      // Pass 2.5: Re-infer unannotated methods whose return type stayed UNKNOWN,
-      // plus re-propagate call-site casts (e.g., splat arguments widened to RbValue)
-      // and top-level calls whose callee return types resolved in Pass 2.
-      for (int iter = 0; iter < 5; iter++) {
-        bool changed = false;
-
-        foreach (var m in prog.top_level_methods) {
-          if (!m.is_constructor && !m.is_external && !m.return_explicit && m.return_type.kind == TypeKind.UNKNOWN) {
-            current_class = null;
-            analyze_method(m);
-
-            if (m.return_type.kind != TypeKind.UNKNOWN) changed = true;
-          }
-        }
-
-        foreach (var cls in prog.classes) {
-          var csym = symtab.classes[cls.name];
-
-          foreach (var m in cls.methods) {
-            if (!m.is_constructor && !m.is_external && !m.return_explicit && m.return_type.kind == TypeKind.UNKNOWN) {
-              current_class = csym;
-              analyze_method(m);
-              current_class = null;
-
-              if (m.return_type.kind != TypeKind.UNKNOWN) changed = true;
-            }
-          }
-        }
-
-        if (!changed) break;
-      }
-
-      // Re-run call-site propagation once so splat widening & resolved return types update call arguments
-      foreach (var m in prog.top_level_methods) {
-        if (!m.is_external) {
-          current_class = null;
-          analyze_method(m);
-        }
-      }
-
-      foreach (var cls in prog.classes) {
-        current_class = symtab.classes[cls.name];
-
-        foreach (var m in cls.methods) {
-          if (!m.is_external) analyze_method(m);
-        }
-
-        foreach (var f in cls.fields) {
-          if (f.rb_type.kind == TypeKind.UNKNOWN) {
-            f.rb_type = RbType.dyn();
-          }
-        }
-
-        foreach (var prop in cls.properties) {
-          var backing = "_" + prop.name;
-          Ir.FieldDecl? matched_field = null;
-
-          foreach (var f in cls.fields) {
-            if (f.name == backing) {
-              matched_field = f;
-              break;
-            }
-          }
-
-          if (matched_field != null) {
-            prop.rb_type = matched_field.rb_type.copy();
-          }
-          else if (prop.rb_type.kind == TypeKind.UNKNOWN) {
-            prop.rb_type = RbType.dyn();
-          }
-        }
-        current_class = null;
-      }
-
-      // Finalize any still-empty arrays AFTER re-inference passes have settled
-      foreach (var arr in pending_empty_arrays) {
-        if (arr.inferred_type.type_args.size > 0 &&
-            arr.inferred_type.type_args.get(0).kind == TypeKind.UNKNOWN) {
-          arr.inferred_type.type_args.set(0, RbType.dyn());
-        }
-      }
-      pending_empty_arrays.clear();
-
-      analyze_stmt_list(prog.main_stmts, new Scope(null), false);
-
-      // Re-sync methods whose unannotated block delegate return type resolved during main_stmts
-      foreach (var m in prog.top_level_methods) {
-        if (!m.is_external && m.block_param_name != null) {
-          current_class = null;
-          analyze_method(m);
-        }
-      }
-      foreach (var cls in prog.classes) {
-        if (cls.is_external) continue;
-        current_class = symtab.classes[cls.name];
-        foreach (var m in cls.methods) {
-          if (!m.is_external && m.block_param_name != null) analyze_method(m);
-        }
-        current_class = null;
-      }
-
-      analyze_stmt_list(prog.main_stmts, new Scope(null), false);
-
-      // Pass 1.5: Resolve inheritance modifiers (virtual, override, new, static mangling)
+      // Pass 3: Deduplicate block delegates, resolve virtual/override/new modifiers, and finalize unknowns
       deduplicate_block_delegates(prog);
       resolve_inheritance_modifiers();
-      // Pass 3: Default any remaining UNKNOWN types to RbValue (or void for void methods)
       finalize_unknowns();
     }
 
@@ -423,7 +313,16 @@ namespace Ruby2Vala.Sema {
 
     private void resolve_inheritance_modifiers () {
       foreach (var csym in symtab.classes.values) {
+        if (csym.is_struct) {
+          foreach (var m in csym.decl.methods) {
+            m.is_virtual = false;
+            m.is_override = false;
+            m.is_new_slot = false;
+          }
+          continue;
+        }
         foreach (var m in csym.decl.methods) {
+
           if (csym.decl.is_external) continue;
 
           if (m.is_external || m.is_delegate) continue;
@@ -459,14 +358,14 @@ namespace Ruby2Vala.Sema {
             continue;
           }
 
-                    // Check both ancestor methods and ancestor GObject signals
+          // Check both ancestor methods and ancestor GObject signals
           var anc_sig = find_ancestor_signal(csym, m.name);
           var anc_meth = find_ancestor_method(csym, m.name);
           var ancestor = (anc_meth != null && (anc_meth.is_virtual || anc_meth.is_abstract || anc_meth.is_override || !anc_meth.is_external))
                          ? anc_meth
                          : (anc_sig ?? anc_meth);
 
-                   if (ancestor == null) {
+          if (ancestor == null) {
             m.is_virtual = !m.is_signal || (m.body != null && m.body.statements.size > 0);
             m.is_override = false;
             m.is_new_slot = has_external_ancestor_method(csym, m.name);
@@ -542,12 +441,15 @@ namespace Ruby2Vala.Sema {
       return true;
     }
     
-    private Ir.MethodDecl? resolve_delegate (string? raw_name) {
-      if (raw_name == null) return null;
-      var name = raw_name.strip();
-      if (name.has_prefix("unowned ")) name = name.substring(8).strip();
-      if (name.has_suffix("?")) name = name.substring(0, name.length - 1);
-      if (symtab.delegates.has_key(name)) return symtab.delegates[name];
+     private Ir.MethodDecl? resolve_delegate (string? raw_name) {
+       if (raw_name == null) return null;
+       var name = raw_name.strip();
+       if (name.has_prefix("unowned ")) name = name.substring(8).strip();
+       if (name.has_suffix("?")) name = name.substring(0, name.length - 1);
+       int lt = name.index_of("<");
+       if (lt > 0) name = name.substring(0, lt).strip();
+       if (symtab.delegates.has_key(name)) return symtab.delegates[name];
+
       int dot = name.last_index_of(".");
       if (dot >= 0) {
         var short_name = name.substring(dot + 1);
@@ -621,8 +523,13 @@ namespace Ruby2Vala.Sema {
       if (expected_t == null || expected_t.kind != TypeKind.CLASS || expected_t.class_name == null) {
         return null;
       }
+      
       var csym = resolve_class_symbol(expected_t.class_name);
       if (csym == null || !csym.is_struct) return null;
+
+      string struct_qname = (csym.decl.namespace_name != null && csym.decl.namespace_name.length > 0 && !csym.decl.name.contains("."))
+                            ? @"$(csym.decl.namespace_name).$(csym.decl.name)"
+                            : csym.decl.name;
 
       // 1. Hash literal `{field: val, ...}` -> `StructName () { field = val, ... }`
       if (val_expr is Ir.HashExpr) {
@@ -885,6 +792,23 @@ namespace Ruby2Vala.Sema {
           }
         }
       }
+      
+      foreach (var cls in program.classes) {
+       if (cls.is_external || cls.is_interface || cls.is_struct) continue;
+       bool needs_gobject = (cls.instance_construct_block != null ||
+                             cls.class_construct_block != null ||
+                             cls.static_construct_block != null);
+       if (!needs_gobject) {
+         foreach (var m in cls.methods) {
+           if (m.is_signal || m.is_property_accessor) { needs_gobject = true; break; }
+         }
+       }
+       if (needs_gobject && !cls.is_gobject && cls.super_class == null) {
+         cls.is_gobject = true;
+         stderr.printf(@"$(current_program.file_path): warning: class `$(cls.name)` auto-promoted from TypeInstance to GLib.Object\n");
+       }
+     }
+
 
       // synthetic delegate / blocks
       foreach (var gm in program.top_level_methods) {
@@ -917,27 +841,78 @@ namespace Ruby2Vala.Sema {
     }
 
     // =========================================================================
+    // PASS 1.2: Synthesize inherited constructors for subclasses omitting initialize
+    // =========================================================================
+    private void synthesize_inherited_constructors () {
+      var sorted_classes = get_sorted_classes();
+
+      foreach (var csym in sorted_classes) {
+        if (csym.decl.is_external || csym.decl.is_interface || csym.decl.is_struct) continue;
+        if (csym.decl.super_class == null) continue;
+
+        bool has_default_ctor = false;
+        foreach (var m in csym.decl.methods) {
+          if (m.is_constructor && (m.name == "initialize" || m.emit_name == null || m.emit_name == "initialize")) {
+            has_default_ctor = true;
+            break;
+          }
+        }
+
+        if (has_default_ctor) continue;
+
+        var sup_csym = resolve_class_symbol(csym.decl.super_class);
+        if (sup_csym == null || sup_csym.decl.is_external) continue;
+
+        foreach (var sctor in sup_csym.decl.methods) {
+          if (!sctor.is_constructor) continue;
+          var fctor = new Ir.MethodDecl();
+          fctor.name = sctor.name;
+          fctor.emit_name = sctor.emit_name;
+          fctor.is_constructor = true;
+          fctor.can_throw = sctor.can_throw;
+          fctor.body = new Ir.Block();
+
+          var sup_call = new Ir.SuperExpr();
+          if (sctor.emit_name != null) {
+            sup_call.named_ctor_name = sctor.emit_name;
+          }
+          foreach (var sp in sctor.params) {
+            var fp = new Ir.ParamDecl();
+            fp.name = sp.name;
+            fp.rb_type = sp.rb_type.copy();
+            fp.is_explicit = sp.is_explicit;
+            fp.default_value = sp.default_value;
+            fp.direction = sp.direction;
+            fctor.params.add(fp);
+
+            var arg_ref = new Ir.VarRefExpr();
+            arg_ref.name = sp.name;
+            arg_ref.kind = Ir.AssignTargetKind.LOCAL;
+            arg_ref.inferred_type = sp.rb_type.copy();
+            sup_call.args.add(arg_ref);
+          }
+
+          var estmt = new Ir.ExprStmt();
+          estmt.expr = sup_call;
+          fctor.body.statements.add(estmt);
+          csym.decl.methods.add(fctor);
+          csym.methods[fctor.name] = fctor;
+        }
+      }
+    }
+
+    // =========================================================================
     // PASS 2: Infer variables, call-site params, @ivars, and implicit returns
     // =========================================================================
     private void run_pass_two (Ir.Program program) throws Error {
       var sorted_classes = get_sorted_classes();
 
-      // 1. Initial method pass (infer bodies & return types)
+      // 1. Top-level call-site propagation first, then initial method & construct block bodies
+      analyze_stmt_list(program.main_stmts, new Scope(null), false);
       analyze_all_methods(sorted_classes, program.top_level_methods);
-
-      // 2. Analyze top-level script statements (unifies call-site arg types into unannotated params)
-      analyze_stmt_list(program.main_stmts, new Scope(), false);
-
-      // 3. Re-analyze methods with settled call-site parameter types
-      analyze_all_methods(sorted_classes, program.top_level_methods);
-
-      // 4. Re-sync top-level call sites so earlier calls get boxed if later calls widened a param
-      analyze_stmt_list(program.main_stmts, new Scope(), false);
     }
 
     private void analyze_all_methods (Gee.List<ClassSymbol> sorted_classes, Gee.List<Ir.MethodDecl> top_methods) throws Error {
-
-
       foreach (var gm in top_methods) {
         analyze_method(gm);
       }
@@ -945,6 +920,16 @@ namespace Ruby2Vala.Sema {
       foreach (var csym in sorted_classes) {
         if (csym.decl.is_external) continue;
         current_class = csym;
+
+        if (csym.decl.static_construct_block != null) {
+          analyze_block(csym.decl.static_construct_block, new Scope(), false);
+        }
+        if (csym.decl.class_construct_block != null) {
+          analyze_block(csym.decl.class_construct_block, new Scope(), false);
+        }
+        if (csym.decl.instance_construct_block != null) {
+          analyze_block(csym.decl.instance_construct_block, new Scope(), false);
+        }
 
         foreach (var m in csym.decl.methods) {
           if (m.is_constructor) analyze_method(m);
@@ -955,6 +940,108 @@ namespace Ruby2Vala.Sema {
         }
         current_class = null;
       }
+    }
+
+    // =========================================================================
+    // PASS 2.5: Settle unannotated return types, field/property types & blocks
+    // =========================================================================
+    private void run_pass_two_point_five (Ir.Program prog) throws Error {
+      for (int iter = 0; iter < 5; iter++) {
+        bool changed = false;
+
+        foreach (var m in prog.top_level_methods) {
+          if (!m.is_constructor && !m.is_external && !m.return_explicit && m.return_type.kind == TypeKind.UNKNOWN) {
+            current_class = null;
+            analyze_method(m);
+            if (m.return_type.kind != TypeKind.UNKNOWN) changed = true;
+          }
+        }
+
+        foreach (var cls in prog.classes) {
+          var csym = symtab.classes[cls.name];
+          foreach (var m in cls.methods) {
+            if (!m.is_constructor && !m.is_external && !m.return_explicit && m.return_type.kind == TypeKind.UNKNOWN) {
+              current_class = csym;
+              analyze_method(m);
+              current_class = null;
+              if (m.return_type.kind != TypeKind.UNKNOWN) changed = true;
+            }
+          }
+        }
+
+        if (!changed) break;
+      }
+
+      // Re-run call-site propagation once so splat widening & resolved return types update call arguments
+      foreach (var m in prog.top_level_methods) {
+        if (!m.is_external) {
+          current_class = null;
+          analyze_method(m);
+        }
+      }
+
+      foreach (var cls in prog.classes) {
+        current_class = symtab.classes[cls.name];
+
+        foreach (var m in cls.methods) {
+          if (!m.is_external) analyze_method(m);
+        }
+
+        foreach (var f in cls.fields) {
+          if (f.rb_type.kind == TypeKind.UNKNOWN) {
+            f.rb_type = RbType.dyn();
+          }
+        }
+
+        foreach (var prop in cls.properties) {
+          var backing = "_" + prop.name;
+          Ir.FieldDecl? matched_field = null;
+
+          foreach (var f in cls.fields) {
+            if (f.name == backing) {
+              matched_field = f;
+              break;
+            }
+          }
+
+          if (matched_field != null) {
+            prop.rb_type = matched_field.rb_type.copy();
+          }
+          else if (prop.rb_type.kind == TypeKind.UNKNOWN) {
+            prop.rb_type = RbType.dyn();
+          }
+        }
+        current_class = null;
+      }
+
+      // Finalize any still-empty arrays AFTER re-inference passes have settled
+      foreach (var arr in pending_empty_arrays) {
+        if (arr.inferred_type.type_args.size > 0 &&
+            arr.inferred_type.type_args.get(0).kind == TypeKind.UNKNOWN) {
+          arr.inferred_type.type_args.set(0, RbType.dyn());
+        }
+      }
+      pending_empty_arrays.clear();
+
+      analyze_stmt_list(prog.main_stmts, new Scope(null), false);
+
+      // Re-sync methods whose unannotated block delegate return type resolved during main_stmts
+      foreach (var m in prog.top_level_methods) {
+        if (!m.is_external && m.block_param_name != null) {
+          current_class = null;
+          analyze_method(m);
+        }
+      }
+      foreach (var cls in prog.classes) {
+        if (cls.is_external) continue;
+        current_class = symtab.classes[cls.name];
+        foreach (var m in cls.methods) {
+          if (!m.is_external && m.block_param_name != null) analyze_method(m);
+        }
+        current_class = null;
+      }
+
+      analyze_stmt_list(prog.main_stmts, new Scope(null), false);
     }
 
     internal Ir.MethodDecl? current_method = null;
@@ -1070,27 +1157,6 @@ namespace Ruby2Vala.Sema {
           m.return_type = new RbType(TypeKind.VOID);
         }
         else {
-          var combined = collected_return_type;
-
-          if (m.body.evaluated_type.kind != TypeKind.VOID && m.body.evaluated_type.kind != TypeKind.UNKNOWN) {
-            combined = RbType.unify(combined, m.body.evaluated_type);
-          }
-          if (combined.kind != TypeKind.UNKNOWN) {
-            m.return_type = combined;
-          }
-
-          if (m.return_type.kind == TypeKind.NIL) {
-            m.return_type = new RbType(TypeKind.VOID);
-          }
-        }
-      }
-
-
-      if (!m.is_constructor && !m.return_explicit && m.return_type.kind != TypeKind.VOID) {
-        if (is_setter_method && collected_return_type.kind == TypeKind.UNKNOWN) {
-          m.return_type = new RbType(TypeKind.VOID);
-        }
-        else {
           // Start with explicit `return` types; only unify `body.evaluated_type` when it's an actual value (not VOID from ReturnStmt)
           var combined = collected_return_type;
 
@@ -1104,6 +1170,7 @@ namespace Ruby2Vala.Sema {
           }
         }
       }
+
 
 
       scope.finalize_nil_locals();
@@ -1134,23 +1201,6 @@ namespace Ruby2Vala.Sema {
               ret.value.cast_to = m.return_type;
             }
           }
-
-          else if (is_last && stmt is Ir.ExprStmt) {
-          var estmt = (Ir.ExprStmt) stmt;
-          bool should_return = !m.is_constructor && (m.return_type.kind != TypeKind.VOID);
-
-          if (should_return && estmt.expr.inferred_type.kind != TypeKind.VOID) {
-            estmt.is_implicit_return = true;
-            estmt.expr.cast_to = null;
-
-            if (needs_cast(estmt.expr.inferred_type, m.return_type)) {
-              estmt.expr.cast_to = m.return_type;
-            }
-          }
-          else {
-            estmt.is_implicit_return = false;
-          }
-        }
         }
         else if (stmt is Ir.IfStmt) {
           var ifs = (Ir.IfStmt) stmt;
@@ -1170,7 +1220,6 @@ namespace Ruby2Vala.Sema {
           if (cs.else_block != null) {
             sync_returns_recursive(cs.else_block, m, is_last);
           }
-
         }
         else if (is_last && stmt is Ir.ExprStmt) {
           var estmt = (Ir.ExprStmt) stmt;
@@ -1178,6 +1227,7 @@ namespace Ruby2Vala.Sema {
 
           if (should_return && estmt.expr.inferred_type.kind != TypeKind.VOID) {
             estmt.is_implicit_return = true;
+            estmt.expr.cast_to = null;
 
             if (needs_cast(estmt.expr.inferred_type, m.return_type)) {
               estmt.expr.cast_to = m.return_type;
@@ -1190,7 +1240,8 @@ namespace Ruby2Vala.Sema {
       }
     }
 
-    private void sync_tail_return (Ir.Block block, Ir.MethodDecl m) {
+
+/*    private void sync_tail_return (Ir.Block block, Ir.MethodDecl m) {
       if (block.statements.size == 0) return;
 
       bool should_return = !m.is_constructor && (m.return_type.kind != TypeKind.VOID);
@@ -1220,7 +1271,7 @@ namespace Ruby2Vala.Sema {
           sync_tail_return(ifs.else_block, m);
         }
       }
-    }
+    } */
 
     private static bool stmt_has_await (Ir.Stmt s) {
       if (s is Ir.ExprStmt && ((Ir.ExprStmt) s).expr is Ir.AwaitExpr) return true;
@@ -1655,6 +1706,44 @@ namespace Ruby2Vala.Sema {
           }
         }
       }
+      
+   if (assign.value is Ir.CallExpr) {
+     var cnew = (Ir.CallExpr) assign.value;
+     if (cnew.method_name == "new" && cnew.inferred_type.kind == TypeKind.CLASS && cnew.inferred_type.class_name != null) {
+       var scsym = resolve_class_symbol(cnew.inferred_type.class_name);
+       if (scsym != null && scsym.is_struct) {
+         string sqname = (scsym.decl.namespace_name != null && scsym.decl.namespace_name.length > 0 && !scsym.decl.name.contains("."))
+                         ? @"$(scsym.decl.namespace_name).$(scsym.decl.name)"
+                         : scsym.decl.name;
+         if (cnew.args.size == 1 && cnew.args.get(0) is Ir.HashExpr) {
+           var sinit = try_lower_struct_literal(cnew.args.get(0), new RbType(TypeKind.CLASS, sqname));
+           if (sinit != null) {
+             assign.value = sinit;
+             val_type = sinit.inferred_type;
+           }
+         } else if (cnew.args.size > 0 && cnew.args.get(0) is Ir.KeywordArgExpr) {
+           var sinit = new Ir.StructInitExpr(sqname);
+           foreach (var a in cnew.args) {
+             if (a is Ir.KeywordArgExpr) {
+               var kw = (Ir.KeywordArgExpr) a;
+               kw.value.cast_to = null;
+               if (scsym.fields.has_key(kw.key) && needs_cast(kw.value.inferred_type, scsym.fields[kw.key].rb_type)) {
+                 kw.value.cast_to = scsym.fields[kw.key].rb_type;
+               }
+               sinit.field_values[kw.key] = kw.value;
+             }
+           }
+           assign.value = sinit;
+           val_type = sinit.inferred_type;
+         } else if (cnew.args.size == 0) {
+           var sinit = new Ir.StructInitExpr(sqname);
+           assign.value = sinit;
+           val_type = sinit.inferred_type;
+         }
+       }
+     }
+   }
+
 
 
       var target_type = assign.explicit_type ?? val_type;
@@ -2358,7 +2447,13 @@ namespace Ruby2Vala.Sema {
      }
 
      
-             // Numeric promotion when one operand is Float/double (`GLib.TimeSpan / 1000000.0` -> `Float`)
+        if (bin.op == "*" && lt.kind == TypeKind.STRING) {
+          bin.inferred_type = RbType.string();
+          return bin.inferred_type;
+        }
+
+     
+        // Numeric promotion when one operand is Float/double (`GLib.TimeSpan / 1000000.0` -> `Float`)
         if (bin.op == "+" || bin.op == "-" || bin.op == "*" || bin.op == "/") {
           bool l_float = (lt.kind == TypeKind.FLOAT || (lt.kind == TypeKind.CLASS && (lt.class_name == "double" || lt.class_name == "float")));
           bool r_float = (rt.kind == TypeKind.FLOAT || (rt.kind == TypeKind.CLASS && (rt.class_name == "double" || rt.class_name == "float")));
@@ -2368,12 +2463,12 @@ namespace Ruby2Vala.Sema {
           }
         }
 
-           if (bin.op == "%" && lt.kind == TypeKind.STRING) {
-        bin.inferred_type = RbType.string();
-        return bin.inferred_type;
-      }
+        if (bin.op == "%" && lt.kind == TypeKind.STRING) {
+          bin.inferred_type = RbType.string();
+          return bin.inferred_type;
+        }
 
-             // Class operator overloading (`+`, `-`, `*`, `/`, `%`, `<<`, `>>`, `<`, `<=`, `>`, `>=`, `<=>`)
+        // Class operator overloading (`+`, `-`, `*`, `/`, `%`, `<<`, `>>`, `<`, `<=`, `>`, `>=`, `<=>`)
         if (lt.kind == TypeKind.CLASS && lt.class_name != null) {
           var op_fn = operator_method_name(bin.op);
           //var op_m = (op_fn != null) ? resolve_method(lt, op_fn) : null;
@@ -2572,8 +2667,7 @@ namespace Ruby2Vala.Sema {
           return m;
         }
       }
-      return candidates.get(0);
-
+      
       return candidates.get(0);
     }
 
@@ -2683,6 +2777,28 @@ namespace Ruby2Vala.Sema {
         }
       }
 
+      // 0b. For VAPI / extern functions with a delegate parameter before trailing parameters
+      // (e.g. `GLib.Timeout.add(100) { ... }` or `foo(SourceFunc cb, int preceding)` called as `foo(preceding) { ... }`),
+      // move the trailing LambdaExpr into the delegate parameter slot so all arguments align.
+      else if (pos_args.size > 0 && pos_args.get(pos_args.size - 1) is Ir.LambdaExpr) {
+        int del_idx = -1;
+        for (int j = 0; j < first_kw_param_idx; j++) {
+          var pt = target.params.get(j).rb_type;
+          if (pt.kind == TypeKind.DELEGATE ||
+              (pt.kind == TypeKind.CLASS && pt.class_name != null && resolve_delegate(pt.class_name) != null)) {
+            del_idx = j;
+            break;
+          }
+        }
+        int lam_pos_idx = pos_args.size - 1;
+        if (del_idx >= 0 && del_idx < lam_pos_idx) {
+          var lam_expr = pos_args.remove_at(lam_pos_idx);
+          pos_args.insert(del_idx, lam_expr);
+          args.remove(lam_expr);
+          int insert_at = int.min(del_idx, args.size);
+          args.insert(insert_at, lam_expr);
+        }
+      }
 
 
       // 1. Fixed positional parameters
@@ -2715,6 +2831,44 @@ namespace Ruby2Vala.Sema {
           continue;
         }
 
+        // Bridge single `GLib.Bytes` argument into `(string, size_t/long/int)` overload parameters
+        if (arg.inferred_type.kind == TypeKind.CLASS && arg.inferred_type.class_name == "GLib.Bytes" &&
+            param.rb_type.kind == TypeKind.STRING && (i + 1) < first_kw_param_idx) {
+          var next_p = target.params.get(i + 1);
+          var next_t = next_p.rb_type;
+          bool next_is_len = (next_t.kind == TypeKind.INT ||
+                              (next_t.kind == TypeKind.CLASS && next_t.class_name != null &&
+                               (next_t.class_name == "size_t" || next_t.class_name == "ssize_t" ||
+                                next_t.class_name == "long" || next_t.class_name == "ulong" ||
+                                next_t.class_name == "int" || next_t.class_name == "uint" ||
+                                next_t.class_name == "int64" || next_t.class_name == "uint64")));
+          if (next_is_len) {
+            var data_call = new Ir.CallExpr();
+            data_call.receiver = arg;
+            data_call.method_name = "get_data";
+            data_call.inferred_type = RbType.vala_array_of(new RbType(TypeKind.CLASS, "uint8"));
+            data_call.cast_to = RbType.string();
+
+            var size_call = new Ir.CallExpr();
+            size_call.receiver = arg;
+            size_call.method_name = "get_size";
+            size_call.inferred_type = new RbType(TypeKind.CLASS, "size_t");
+            if (needs_cast(size_call.inferred_type, next_t)) {
+              size_call.cast_to = next_t;
+            }
+
+            int orig_idx = args.index_of(arg);
+            pos_args[i] = data_call;
+            pos_args.insert(i + 1, size_call);
+            if (orig_idx >= 0) {
+              args[orig_idx] = data_call;
+              args.insert(orig_idx + 1, size_call);
+            }
+            count = int.min(pos_args.size, fixed_limit);
+            i++;
+            continue;
+          }
+        }
 
         var del_decl = (arg is Ir.LambdaExpr) ? resolve_delegate(param.rb_type.class_name) : null;
         //stderr.printf("STEP1_DEL: i=%d param=%s cname=%s del=%s\n", i, param.name, param.rb_type.class_name ?? "NULL", del_decl != null ? "YES" : "NO");
@@ -2724,20 +2878,33 @@ namespace Ruby2Vala.Sema {
 
           int pcount = int.min(lam.params.size, del_decl.params.size);
 
-          for (int j = 0; j < pcount; j++) {
-            lam.params.get(j).rb_type = del_decl.params.get(j).rb_type;
-            lam.params.get(j).direction = del_decl.params.get(j).direction;
-          }
+       for (int j = 0; j < pcount; j++) {
+         var dpt = del_decl.params.get(j).rb_type;
+         if (dpt.kind == TypeKind.CLASS && dpt.class_name != null && dpt.class_name.length == 1 && !symtab.classes.has_key(dpt.class_name)) {
+           // Uninstantiated generic delegate type param (e.g. `G` in `EachWithIndexFunc<G>`) -> keep UNKNOWN so Vala infers lambda param type
+           lam.params.get(j).rb_type = RbType.unknown();
+         } else {
+           lam.params.get(j).rb_type = dpt;
+         }
+         lam.params.get(j).direction = del_decl.params.get(j).direction;
+       }
+
 
           lam.inferred_type = param.rb_type;
+          if (del_decl.return_explicit && del_decl.return_type.kind != TypeKind.VOID) {
+            lam.return_type = del_decl.return_type.copy();
+          }
           var outer = (lam.captured_scope as Scope) ?? new Scope();
           analyze_lambda_body(lam, outer);
-          if (!del_decl.return_explicit) {
+          if (del_decl.return_explicit && del_decl.return_type.kind != TypeKind.VOID) {
+            sync_lambda_tail_return(lam);
+          } else if (!del_decl.return_explicit) {
             del_decl.return_type = (del_decl.return_type.kind == TypeKind.VOID || del_decl.return_type.kind == TypeKind.DYNAMIC)
                                    ? lam.return_type.copy()
                                    : RbType.unify(del_decl.return_type, lam.return_type);
             sync_lambda_tail_return(lam);
           }
+
 
           continue;
         }

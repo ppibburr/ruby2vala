@@ -3,6 +3,7 @@ package "src/parser/PrismLoader.vala"
 package "src/ast/RbType.vala"
 package "src/ast/IrNodes.vala"
 
+
 class ProjectLoader < GLib::Object
   # @type [Boolean]
   attr_accessor :load_core
@@ -13,6 +14,7 @@ class ProjectLoader < GLib::Object
     @visited_files = Gee::HashSet.new
     # @type [Array<String>]
     @search_paths = []
+    # @type [Ruby2Vala::Ir::Program]
     @root_program = Ruby2Vala::Ir::Program.new
     @load_core = true
 
@@ -29,6 +31,7 @@ class ProjectLoader < GLib::Object
   # @return [Ruby2Vala.Ir.Program]
   def load_project(entry_file_path)
     @visited_files.clear
+    # @type [Ruby2Vala::Ir::Program]
     @root_program = Ruby2Vala::Ir::Program.new
     @root_program.is_entry_file = true
 
@@ -55,6 +58,7 @@ class ProjectLoader < GLib::Object
     GLib::FileUtils.get_contents(abs_path, ruby_source)
 
     loader = PrismLoader.new
+    # @type [Ruby2Vala::Ir::Program]
     file_prog = loader.parse_source(ruby_source, abs_path)
     file_dir = GLib::Path.get_dirname(abs_path)
 

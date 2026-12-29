@@ -8,6 +8,16 @@ namespace Ruby2Vala.Codegen {
       receiver.connect((ref ctx) => {
         if (ctx.is_stopped) return ctx.emitted;
 
+       // #.each -> Enumerator. bare each
+       if (ctx.rkind == TypeKind.RANGE && ctx.call.method_name == "each" && ctx.call.iterator_block == null && ctx.receiver is Ir.RangeExpr) {
+         var r = (Ir.RangeExpr) ctx.receiver;
+         string start_code = ctx.emitter.emit_expr(r.start_expr);
+         string end_code = ctx.emitter.emit_expr(r.end_expr);
+         string excl = r.is_exclusive ? "true" : "false";
+         return ctx.stop(@"RubyRuntime.Enumerator.from_range ($start_code, $end_code, $excl)");
+       }
+
+
         if (ctx.call.iterator_block == null) return ctx.emitted;
 
         if (ctx.rkind == TypeKind.HASH) return ctx.emitted;

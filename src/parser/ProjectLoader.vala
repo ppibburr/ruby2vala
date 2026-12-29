@@ -51,7 +51,7 @@ namespace Ruby2Vala.Parser {
             int64 _out_1;
             GLib.FileUtils.get_contents (abs_path, out ruby_source, out _out_1);
             var loader = new PrismLoader ();
-            var file_prog = loader.parse_source (ruby_source, abs_path);
+            Ruby2Vala.Ir.Program file_prog = loader.parse_source (ruby_source, abs_path);
             var file_dir = GLib.Path.get_dirname (abs_path);
             int64 r_idx = 0;
             while ((r_idx < ((int64) file_prog.requires.size))) {
@@ -64,7 +64,7 @@ namespace Ruby2Vala.Parser {
                 if ((dep_path == null)) {
                     throw new RubyError.RUNTIME (("Cannot find required Ruby file '" + req + "' (required from " + abs_path + ")"));
                 }
-                load_file_recursive (((string) dep_path), false);
+                load_file_recursive (((string) (dep_path)), false);
             }
             int64 p_idx = 0;
             while ((p_idx < ((int64) file_prog.packages.size))) {
@@ -87,7 +87,7 @@ namespace Ruby2Vala.Parser {
             var candidate_name = (req.has_suffix (".rb") ? req : (req + ".rb"));
             var local_path = GLib.Path.build_filename (current_dir, candidate_name);
             if (GLib.FileUtils.test (local_path, GLib.FileTest.IS_REGULAR)) {
-                return ((string?) resolve_canonical_path (local_path, current_dir));
+                return ((string?) (resolve_canonical_path (local_path, current_dir)));
             }
             int64 s_idx = 0;
             while ((s_idx < ((int64) this._search_paths.size))) {
@@ -108,11 +108,11 @@ namespace Ruby2Vala.Parser {
             var stem = (base_name.has_suffix (".vapi") ? base_name.substring ((long) (0), (long) ((((int64) base_name.length) - 5))) : base_name);
             var plain_so = GLib.Path.build_filename (dir, (stem + ".so"));
             if (GLib.FileUtils.test (plain_so, GLib.FileTest.IS_REGULAR)) {
-                return ((string?) plain_so);
+                return ((string?) (plain_so));
             }
             var lib_so = GLib.Path.build_filename (dir, ("lib" + stem + ".so"));
             if (GLib.FileUtils.test (lib_so, GLib.FileTest.IS_REGULAR)) {
-                return ((string?) lib_so);
+                return ((string?) (lib_so));
             }
             return null;
         }

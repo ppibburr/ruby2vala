@@ -7,7 +7,7 @@ using RubyRuntime;
 namespace Ruby2Vala.Sema {
     public class ExceptionCallInferer : CallInferer {
         public ExceptionCallInferer () {
-              this.description = ((string?) "Exception call inferer");
+              this.description = ((string?) ("Exception call inferer"));
             this.infer.connect ((_sender_0, ref ctx) => {
                 if (ctx.is_stopped) {
                     return;

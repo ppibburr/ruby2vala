@@ -44,29 +44,56 @@ namespace Ruby2Vala.Sema {
       ctx.add_external_package("gio-2.0");
       ctx.add_external_package("gee-0.8");
 
-    if (Environment.get_variable("R2V_NO_RUNTIME_VAPI") != "1" &&
-        FileUtils.test("stdlib/ruby_runtime.vapi", FileTest.IS_REGULAR)) {
-      ctx.add_source_filename("stdlib/ruby_runtime.vapi");
-    }
+      if (Environment.get_variable("R2V_NO_RUNTIME_VAPI") != "1" &&
+          FileUtils.test("stdlib/ruby_runtime.vapi", FileTest.IS_REGULAR)) {
+        ctx.add_source_filename("stdlib/ruby_runtime.vapi");
+      }
 
-
+      var vala_files = new Gee.ArrayList<string> ();
       foreach (var pkg in packages) {
-        if ((pkg.has_suffix(".vapi") || pkg.has_suffix(".vala")) && FileUtils.test(pkg, FileTest.IS_REGULAR)) {
+        if (pkg.has_suffix(".vapi") && FileUtils.test(pkg, FileTest.IS_REGULAR)) {
           ctx.add_source_filename(pkg);
+        }
+        else if (pkg.has_suffix(".vala") && FileUtils.test(pkg, FileTest.IS_REGULAR)) {
+          vala_files.add(pkg);
         }
         else {
           ctx.add_external_package(pkg);
         }
       }
 
-
       var parser = new Vala.Parser();
       parser.parse(ctx);
-
-      // Resolve external .vapi symbols, base_class links, and property types
       ctx.check();
-
       walk_namespace(ctx.root, symtab);
+      Vala.CodeContext.pop();
+
+      if (vala_files.size > 0) {
+        var vctx = new Vala.CodeContext();
+        vctx.report = new SilentValaReport();
+        Vala.CodeContext.push(vctx);
+        vctx.add_external_package("glib-2.0");
+        vctx.add_external_package("gobject-2.0");
+        vctx.add_external_package("gio-2.0");
+        vctx.add_external_package("gee-0.8");
+        if (FileUtils.test("vapi", FileTest.IS_DIR)) {
+          vctx.vapi_directories = { "vapi" };
+          vctx.add_external_package("prism");
+        }
+        if (Environment.get_variable("R2V_NO_RUNTIME_VAPI") != "1" &&
+            FileUtils.test("stdlib/ruby_runtime.vapi", FileTest.IS_REGULAR)) {
+          vctx.add_source_filename("stdlib/ruby_runtime.vapi");
+        }
+        foreach (var vf in vala_files) {
+          vctx.add_source_filename(vf);
+        }
+        var vparser = new Vala.Parser();
+        vparser.parse(vctx);
+        vctx.check();
+        walk_namespace(vctx.root, symtab);
+        Vala.CodeContext.pop();
+      }
+
 
       foreach (var csym in symtab.classes.values) {
         if (!csym.decl.is_external) continue;
@@ -75,12 +102,10 @@ namespace Ruby2Vala.Sema {
             if (p.rb_type.class_name != null && symtab.delegates.has_key(p.rb_type.class_name)) {
               p.rb_type.kind = TypeKind.DELEGATE;
               m.block_param_name = p.name;
-              //stderr.printf("HERE: p.rb_type.class_name: %s, p.name: %s\n", p.rb_type.class_name, p.name);
             }
           }
         }
       }
-
 
       if (Environment.get_variable("R2V_NO_RUNTIME_VAPI") != "1" &&
           FileUtils.test("stdlib/ruby_runtime.rbs", FileTest.IS_REGULAR)) {
@@ -93,10 +118,8 @@ namespace Ruby2Vala.Sema {
           RbsLoader.load_rbs_file(rbs_path, symtab);
         }
       }
-
-
-      Vala.CodeContext.pop();
     }
+
 
     public struct NsWalkerContext {
       public Vala.Namespace ns;

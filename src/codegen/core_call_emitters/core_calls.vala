@@ -8,15 +8,69 @@ namespace Ruby2Vala.Codegen {
         var emitter = ctx.emitter;
 
         // 1. Kernel#puts, print, p -> stdout
+        // 1. Kernel#puts, print, p -> stdout (supporting multi-arg, `k: expr` keywords, & `**kw` splats)
         if ((ctx.call.method_name == "puts" || ctx.call.method_name == "print" || ctx.call.method_name == "p")) {
           var suffix = (ctx.call.method_name == "print") ? "" : "\\n";
 
           if (ctx.call.args.size == 0) {
             return ctx.stop(@"stdout.printf (\"$suffix\")");
           }
-          var arg_str = ctx.emitter.emit_as_string(ctx.call.args.get(0));
-          return ctx.stop(@"stdout.printf (\"%s$suffix\", $arg_str)");
+
+          bool has_kw_or_multi = (ctx.call.args.size > 1);
+          foreach (var a in ctx.call.args) {
+            if (a is Ir.KeywordArgExpr || a is Ir.AssocSplatExpr) {
+              has_kw_or_multi = true;
+              break;
+            }
+          }
+
+          if (!has_kw_or_multi) {
+            var arg_str = ctx.emitter.emit_as_string(ctx.call.args.get(0));
+            return ctx.stop(@"stdout.printf (\"%s$suffix\", $arg_str)");
+          }
+
+          var pos_parts = new Gee.ArrayList<string> ();
+          var kw_items = new Gee.ArrayList<Ir.Expr> ();
+          foreach (var a in ctx.call.args) {
+            if (a is Ir.KeywordArgExpr || a is Ir.AssocSplatExpr) {
+              kw_items.add(a);
+            } else {
+              pos_parts.add(ctx.emitter.emit_as_string(a));
+            }
+          }
+
+          if (kw_items.size > 0) {
+            var ksb = @"_kwsb_$(emitter.temp_counter++)";
+            var kfirst = @"_kwfirst_$(emitter.temp_counter++)";
+            emitter.emit_pre_stmt(@"var $ksb = new GLib.StringBuilder (\"{\");");
+            emitter.emit_pre_stmt(@"bool $kfirst = true;");
+            foreach (var item in kw_items) {
+              if (item is Ir.KeywordArgExpr) {
+                var kw = (Ir.KeywordArgExpr) item;
+                var vstr = ctx.emitter.emit_as_string(kw.value);
+                emitter.emit_pre_stmt(@"if (!$kfirst) $ksb.append (\", \"); $kfirst = false;");
+                emitter.emit_pre_stmt(@"$ksb.append (\"$(kw.key): \"); $ksb.append ($vstr);");
+              } else if (item is Ir.AssocSplatExpr) {
+                var asp = (Ir.AssocSplatExpr) item;
+                if (asp.expr != null) {
+                  var mcode = ctx.emitter.emit_expr(asp.expr);
+                  var mtmp = @"_kwm_$(emitter.temp_counter++)";
+                  emitter.emit_pre_stmt(@"var $mtmp = $mcode;");
+                  emitter.emit_pre_stmt(@"if ($mtmp != null) { foreach (var _e in $mtmp.entries) { if (!$kfirst) $ksb.append (\", \"); $kfirst = false; $ksb.append (@\"$$(_e.key): $$(_e.value)\"); } }");
+                }
+              }
+            }
+            emitter.emit_pre_stmt(@"$ksb.append (\"}\");");
+            pos_parts.add(@"$ksb.str");
+          }
+
+          for (int i = 0; i < pos_parts.size - 1; i++) {
+            emitter.emit_pre_stmt(@"stdout.printf (\"%s$suffix\", $(pos_parts.get (i)));");
+          }
+          var last_str = pos_parts.get(pos_parts.size - 1);
+          return ctx.stop(@"stdout.printf (\"%s$suffix\", $last_str)");
         }
+
 
         if ((call.method_name == "sprintf" || call.method_name == "format") && call.args.size >= 1) {
           var fmt = emitter.emit_expr(call.args.get(0));
@@ -193,6 +247,10 @@ namespace Ruby2Vala.Codegen {
             if (rkind == TypeKind.INT || rkind == TypeKind.FLOAT || rkind == TypeKind.BOOL) return ctx.stop(@"$rcode.to_string ()");
             if (rkind == TypeKind.DYNAMIC) return ctx.stop(@"$rcode.to_s ()");
             if (call.receiver != null && call.receiver.inferred_type.class_name == "GLib.Error") return ctx.stop(@"$rcode.message");
+            if (call.receiver != null && call.receiver.inferred_type.class_name == "GLib.Bytes") {
+              return ctx.stop(@"($rcode != null && $rcode.get_data () != null ? ((string) $rcode.get_data ()).ndup ($rcode.get_size ()) : \"\")");
+            }
+
           }
 
           if (call.method_name == "to_i") {

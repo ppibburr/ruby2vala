@@ -166,7 +166,9 @@ namespace Ruby2Vala.Sema {
     public ClassSymbol(Ir.ClassDecl decl) {
       this.decl = decl;
       this.is_interface = decl.is_interface;
+      this.is_struct = decl.is_struct;
     }
+
 
 
     // Unifies @ivar assignments across initialize and other methods
