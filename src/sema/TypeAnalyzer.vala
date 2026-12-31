@@ -525,7 +525,7 @@ namespace Ruby2Vala.Sema {
       if (expected_t == null || expected_t.kind != TypeKind.CLASS || expected_t.class_name == null) {
         return null;
       }
-      
+
       var csym = resolve_class_symbol(expected_t.class_name);
       if (csym == null || !csym.is_struct) return null;
 
@@ -536,7 +536,7 @@ namespace Ruby2Vala.Sema {
       // 1. Hash literal `{field: val, ...}` -> `StructName () { field = val, ... }`
       if (val_expr is Ir.HashExpr) {
         var h = (Ir.HashExpr) val_expr;
-        var sinit = new Ir.StructInitExpr(csym.decl.name);
+        var sinit = new Ir.StructInitExpr(struct_qname);
         foreach (var entry in h.entries) {
           string? fname = null;
           if (entry.key is Ir.LiteralExpr) {
@@ -544,36 +544,85 @@ namespace Ruby2Vala.Sema {
           } else if (entry.key is Ir.VarRefExpr) {
             fname = ((Ir.VarRefExpr) entry.key).name;
           }
-          if (fname != null && fname.length > 0) {
-            entry.value.cast_to = null;
-            if (csym.fields.has_key(fname) && needs_cast(entry.value.inferred_type, csym.fields[fname].rb_type)) {
-              entry.value.cast_to = csym.fields[fname].rb_type;
+            if (fname != null && fname.length > 0) {
+              var rhs = (entry.value is Ir.KeywordArgExpr) ? ((Ir.KeywordArgExpr) entry.value).value : entry.value;
+              rhs.cast_to = null;
+              RbType? target_ft = csym.properties.has_key(fname)
+                                  ? csym.properties[fname].rb_type
+                                  : (csym.fields.has_key(fname) ? csym.fields[fname].rb_type : null);
+              if (target_ft != null && needs_cast(rhs.inferred_type, target_ft)) {
+                rhs.cast_to = target_ft;
+              }
+              sinit.field_values[fname] = rhs;
             }
-            sinit.field_values[fname] = entry.value;
+
+          
+        }
+        return sinit;
+      }
+
+      // 2. Array literal `[val0, val1, ...]` or `[val0, named: val1]` -> `StructName () { ... }`
+      if (val_expr is Ir.ArrayExpr) {
+        var arr = (Ir.ArrayExpr) val_expr;
+        var sinit = new Ir.StructInitExpr(struct_qname);
+        int member_count = (csym.decl.properties.size > 0) ? csym.decl.properties.size : csym.decl.fields.size;
+        int pos_idx = 0;
+
+        for (int i = 0; i < arr.elements.size; i++) {
+          var el = arr.elements.get(i);
+          if (el is Ir.KeywordArgExpr) {
+            var kw = (Ir.KeywordArgExpr) el;
+            kw.value.cast_to = null;
+            RbType? target_ft = csym.properties.has_key(kw.key)
+                                ? csym.properties[kw.key].rb_type
+                                : (csym.fields.has_key(kw.key) ? csym.fields[kw.key].rb_type : null);
+            if (target_ft != null && needs_cast(kw.value.inferred_type, target_ft)) {
+              kw.value.cast_to = target_ft;
+            }
+            sinit.field_values[kw.key] = kw.value;
+          } else if (el is Ir.HashExpr && i == arr.elements.size - 1) {
+            var th = (Ir.HashExpr) el;
+            foreach (var entry in th.entries) {
+              string? fname = null;
+              if (entry.key is Ir.LiteralExpr) {
+                fname = ((Ir.LiteralExpr) entry.key).raw_value.replace("\"", "");
+              } else if (entry.key is Ir.VarRefExpr) {
+                fname = ((Ir.VarRefExpr) entry.key).name;
+              }
+              if (fname != null && fname.length > 0) {
+                var rhs = (entry.value is Ir.KeywordArgExpr) ? ((Ir.KeywordArgExpr) entry.value).value : entry.value;
+                rhs.cast_to = null;
+                RbType? target_ft = csym.properties.has_key(fname)
+                                    ? csym.properties[fname].rb_type
+                                    : (csym.fields.has_key(fname) ? csym.fields[fname].rb_type : null);
+                if (target_ft != null && needs_cast(rhs.inferred_type, target_ft)) {
+                  rhs.cast_to = target_ft;
+                }
+                sinit.field_values[fname] = rhs;
+              }
+            }
+          } else if (pos_idx < member_count) {
+            string mname = (csym.decl.properties.size > 0)
+                           ? csym.decl.properties.get(pos_idx).name
+                           : csym.decl.fields.get(pos_idx).name;
+            RbType mtype = (csym.decl.properties.size > 0)
+                           ? csym.decl.properties.get(pos_idx).rb_type
+                           : csym.decl.fields.get(pos_idx).rb_type;
+            el.cast_to = null;
+            if (needs_cast(el.inferred_type, mtype)) {
+              el.cast_to = mtype;
+            }
+            sinit.field_values[mname] = el;
+            pos_idx++;
           }
         }
         return sinit;
       }
 
-      // 2. Array literal `[val0, val1, ...]` -> `StructName () { fields[0] = val0, fields[1] = val1, ... }`
-      if (val_expr is Ir.ArrayExpr) {
-        var arr = (Ir.ArrayExpr) val_expr;
-        var sinit = new Ir.StructInitExpr(csym.decl.name);
-        int limit = int.min(arr.elements.size, csym.decl.fields.size);
-        for (int i = 0; i < limit; i++) {
-          var fd = csym.decl.fields.get(i);
-          var el = arr.elements.get(i);
-          el.cast_to = null;
-          if (needs_cast(el.inferred_type, fd.rb_type)) {
-            el.cast_to = fd.rb_type;
-          }
-          sinit.field_values[fd.name] = el;
-        }
-        return sinit;
-      }
 
       return null;
     }
+
     
 
     // =========================================================================
@@ -1915,34 +1964,61 @@ namespace Ruby2Vala.Sema {
          string sqname = (scsym.decl.namespace_name != null && scsym.decl.namespace_name.length > 0 && !scsym.decl.name.contains("."))
                          ? @"$(scsym.decl.namespace_name).$(scsym.decl.name)"
                          : scsym.decl.name;
+         bool has_kw_arg = false;
+         foreach (var a in cnew.args) {
+           if (a is Ir.KeywordArgExpr) { has_kw_arg = true; break; }
+         }
          if (cnew.args.size == 1 && cnew.args.get(0) is Ir.HashExpr) {
            var sinit = try_lower_struct_literal(cnew.args.get(0), new RbType(TypeKind.CLASS, sqname));
            if (sinit != null) {
              assign.value = sinit;
              val_type = sinit.inferred_type;
            }
-         } else if (cnew.args.size > 0 && cnew.args.get(0) is Ir.KeywordArgExpr) {
+         } else if (has_kw_arg) {
            var sinit = new Ir.StructInitExpr(sqname);
+           int pos_idx = 0;
            foreach (var a in cnew.args) {
              if (a is Ir.KeywordArgExpr) {
                var kw = (Ir.KeywordArgExpr) a;
                kw.value.cast_to = null;
-               if (scsym.fields.has_key(kw.key) && needs_cast(kw.value.inferred_type, scsym.fields[kw.key].rb_type)) {
-                 kw.value.cast_to = scsym.fields[kw.key].rb_type;
+               RbType? target_ft = scsym.properties.has_key(kw.key)
+                                   ? scsym.properties[kw.key].rb_type
+                                   : (scsym.fields.has_key(kw.key) ? scsym.fields[kw.key].rb_type : null);
+               if (target_ft != null && needs_cast(kw.value.inferred_type, target_ft)) {
+                 kw.value.cast_to = target_ft;
                }
                sinit.field_values[kw.key] = kw.value;
+             } else if (pos_idx < scsym.decl.properties.size) {
+               var pd = scsym.decl.properties.get(pos_idx);
+               a.cast_to = null;
+               if (needs_cast(a.inferred_type, pd.rb_type)) {
+                 a.cast_to = pd.rb_type;
+               }
+               sinit.field_values[pd.name] = a;
+               pos_idx++;
              }
            }
            assign.value = sinit;
            val_type = sinit.inferred_type;
          } else if (cnew.args.size == 0) {
-           var sinit = new Ir.StructInitExpr(sqname);
-           assign.value = sinit;
-           val_type = sinit.inferred_type;
+           bool has_default_ctor = false;
+           if (scsym.methods.has_key("initialize")) {
+             var init_m = scsym.methods["initialize"];
+             if (init_m.params.size == 0 || init_m.params.get(0).default_value != null) {
+               has_default_ctor = true;
+             }
+           }
+           if (!has_default_ctor) {
+             var sinit = new Ir.StructInitExpr(sqname);
+             assign.value = sinit;
+             val_type = sinit.inferred_type;
+           }
          }
+
        }
      }
    }
+
 
 
 

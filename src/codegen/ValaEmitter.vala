@@ -742,7 +742,7 @@ private string? current_program_file = null;
          declared_fields.add(prop.name);
          emit_line(@"public $t $pname;");
        }
-       foreach (var field in cls.fields) {
+              foreach (var field in cls.fields) {
          if (declared_fields.contains(field.name)) continue;
          declared_fields.add(field.name);
          var t = field.rb_type.to_vala_type();
@@ -750,7 +750,16 @@ private string? current_program_file = null;
          emit_line(@"public $t $fname;");
        }
        if (cls.properties.size > 0 || cls.fields.size > 0) emit_line("");
+       bool has_ctor = false;
+       foreach (var m in cls.methods) {
+         if (m.is_constructor && m.name == "initialize") { has_ctor = true; break; }
+       }
+       if (has_ctor) {
+         emit_line(@"public $(escape_vala_ident(cls.name)).empty () {}");
+         emit_line("");
+       }
      } else {
+
        // existing class/interface property emission...
      
 
@@ -2146,6 +2155,21 @@ current_class = null;
 
       if (expr is Ir.StructInitExpr) {
         var sinit = (Ir.StructInitExpr) expr;
+        bool use_empty = false;
+        if (symtab.classes.has_key(sinit.struct_name)) {
+          var sc = symtab.classes[sinit.struct_name];
+          if (!sc.decl.is_external) {
+            foreach (var m in sc.decl.methods) {
+              if (m.is_constructor && m.name == "initialize") {
+                if (m.params.size > 0 && m.params.get(0).default_value == null) {
+                  use_empty = true;
+                }
+                break;
+              }
+            }
+          }
+        }
+        var ctor_call = use_empty ? @"$(sinit.struct_name).empty ()" : @"$(sinit.struct_name) ()";
         var assigns = new Gee.ArrayList<string> ();
         foreach (var entry in sinit.field_values.entries) {
           var fname = escape_vala_ident(entry.key);
@@ -2153,10 +2177,11 @@ current_class = null;
           assigns.add(@"$fname = $fval");
         }
         if (assigns.size == 0) {
-          return @"$(sinit.struct_name) ()";
+          return ctor_call;
         }
-        return @"$(sinit.struct_name) () { $(string.joinv (", ", assigns.to_array ())) }";
+        return @"$ctor_call { $(string.joinv (", ", assigns.to_array ())) }";
       }
+
 
       if (expr is Ir.MethodRefExpr) {
         var mref = (Ir.MethodRefExpr) expr;

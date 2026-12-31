@@ -110,10 +110,17 @@ class ClassAsReceiverCallInferer < CallInferer
           #VALA
           if csym.is_struct && call.method_name == "new"
             sqname = (csym.decl.namespace_name != nil && csym.decl.namespace_name.length > 0 && !csym.decl.name.include?(".")) ? "#{csym.decl.namespace_name}.#{csym.decl.name}" : csym.decl.name
-            call.inferred_type = RbType.new(TypeKind::CLASS, sqname)
+            sqtype = RbType.new(TypeKind::CLASS, sqname)
+            if csym.methods.has_key("initialize")
+              # @type [Ruby2Vala::RbType?]
+              rt = nil
+              ctx.analyzer.do_resolved(rt, csym, call, nil, false, "initialize", sqtype, false)
+            end
+            call.inferred_type = sqtype
             ctx.stop(call.inferred_type)
             return
           end
+
 
 
           name = call.method_name

@@ -78,7 +78,12 @@ namespace Ruby2Vala.Sema {
                     if ((csym != null)) {
                         if ((csym.is_struct && (call.method_name == "new"))) {
                             var sqname = ((((csym.decl.namespace_name != null) && (((int64) csym.decl.namespace_name.length) > 0)) && (!(csym.decl.name.contains (".")))) ? ((csym.decl.namespace_name ?? "nil") + "." + csym.decl.name) : csym.decl.name);
-                              call.inferred_type = new RbType (TypeKind.CLASS, ((string?) (sqname)));
+                            var sqtype = new RbType (TypeKind.CLASS, ((string?) (sqname)));
+                            if (csym.methods.has_key ("initialize")) {
+                                Ruby2Vala.RbType? rt = null;
+                                ctx.analyzer.do_resolved (out rt, csym, call, null, false, ((string?) ("initialize")), ((Ruby2Vala.RbType?) (sqtype)), false);
+                            }
+                              call.inferred_type = sqtype;
                             ctx.stop (call.inferred_type);
                             return;
                         }

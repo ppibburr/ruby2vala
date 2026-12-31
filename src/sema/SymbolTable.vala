@@ -182,6 +182,13 @@ namespace Ruby2Vala.Sema {
     // Unifies @ivar assignments across initialize and other methods
     public void record_ivar (string ruby_name, RbType type, bool is_static = false) {
       var vala_name = is_static ? ruby_name.replace("@@", "_s_") : ruby_name.replace("@", "_");
+      if (is_struct && !is_static) {
+        var raw_name = ruby_name.substring(1);
+        if (properties.has_key(raw_name)) {
+          properties[raw_name].rb_type = RbType.unify(properties[raw_name].rb_type, type);
+          return;
+        }
+      }
 
       if (fields.has_key(vala_name)) {
         fields[vala_name].rb_type = RbType.unify(fields[vala_name].rb_type, type);

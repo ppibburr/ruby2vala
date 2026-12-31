@@ -115,7 +115,8 @@ namespace Ruby2Vala.Parser {
       cls.is_struct = true;
       cls.namespace_name = meta.namespace_name ?? file_namespace;
 
-      var member_names = new Gee.ArrayList<string> ();
+            var member_names = new Gee.ArrayList<string> ();
+      var member_defaults = new Gee.ArrayList<Ir.Expr?> ();
       unowned Prism.NodeList? alist = Prism.Bridge.call_arguments(val);
       if (alist != null) {
         for (size_t i = 0; i < alist.size; i++) {
@@ -123,10 +124,11 @@ namespace Ruby2Vala.Parser {
           if (arg.type == Prism.NodeType.SYMBOL_NODE) {
             var mname = Prism.Bridge.symbol_name(parser, arg);
             member_names.add(mname);
+            member_defaults.add(null);
 
             RbType mtype = meta.fields.has_key(mname)
                            ? meta.fields[mname]
-                           : (meta.params.has_key(mname) ? meta.params[mname] : RbType.dyn());
+                           : (meta.params.has_key(mname) ? meta.params[mname] : RbType.unknown());
 
             var prop = new Ir.PropertyDecl();
             prop.name = mname;
@@ -139,10 +141,75 @@ namespace Ruby2Vala.Parser {
             fld.name = mname;
             fld.rb_type = mtype;
             cls.fields.add(fld);
+          } else if (arg.type == Prism.NodeType.KEYWORD_HASH_NODE) {
+            unowned Prism.NodeList? klist = Prism.Bridge.keyword_hash_elements(arg);
+            if (klist != null) {
+              for (size_t ki = 0; ki < klist.size; ki++) {
+                unowned Prism.Node assoc = klist.get(ki);
+                if (assoc.type != Prism.NodeType.ASSOC_NODE) continue;
+                unowned Prism.Node? k = Prism.Bridge.assoc_key(assoc);
+                unowned Prism.Node? v = Prism.Bridge.assoc_value(assoc);
+                if (k == null || v == null) continue;
+                var mname = Prism.Bridge.slice(k.location).strip();
+                if (mname.has_suffix(":")) mname = mname.substring(0, mname.length - 1);
+                if (mname.has_prefix(":")) mname = mname.substring(1);
+                var def_expr = lower_expr(v);
+
+                member_names.add(mname);
+                member_defaults.add(def_expr);
+
+                RbType mtype = meta.fields.has_key(mname)
+                               ? meta.fields[mname]
+                               : (meta.params.has_key(mname)
+                                  ? meta.params[mname]
+                                  : (def_expr.inferred_type.kind != TypeKind.UNKNOWN ? def_expr.inferred_type.copy() : RbType.unknown()));
+
+                var prop = new Ir.PropertyDecl();
+                prop.name = mname;
+                prop.rb_type = mtype;
+                prop.has_getter = true;
+                prop.has_setter = true;
+                cls.properties.add(prop);
+
+                var fld = new Ir.FieldDecl();
+                fld.name = mname;
+                fld.rb_type = mtype;
+                cls.fields.add(fld);
+              }
+            }
           }
         }
       }
 
+      // Synthesize positional constructor `Foo (T0 a, T1 b = default_val)`
+      if (member_names.size > 0) {
+        var ctor = new Ir.MethodDecl();
+        ctor.name = "initialize";
+        ctor.is_constructor = true;
+        ctor.body = new Ir.Block();
+        for (int i = 0; i < member_names.size; i++) {
+          var mname = member_names.get(i);
+          var mtype = cls.fields.get(i).rb_type;
+          var mdef = member_defaults.get(i);
+          var p = new Ir.ParamDecl();
+          p.name = mname;
+          p.rb_type = mtype;
+          p.is_explicit = (mtype.kind != TypeKind.UNKNOWN);
+          if (mdef != null) {
+            p.default_value = mdef;
+          }
+          ctor.params.add(p);
+
+          var assign = new Ir.AssignStmt();
+          assign.target_kind = Ir.AssignTargetKind.IVAR;
+          assign.target_name = "@" + mname;
+          assign.value = new Ir.VarRefExpr() { name = mname, kind = Ir.AssignTargetKind.LOCAL, inferred_type = mtype };
+          ctor.body.statements.add(assign);
+        }
+        cls.methods.add(ctor);
+      }
+
+/*
       // Synthesize positional constructor `Foo (T0 a = default, T1 b = default)`
       if (member_names.size > 0) {
         var ctor = new Ir.MethodDecl();
@@ -167,7 +234,7 @@ namespace Ruby2Vala.Parser {
         }
         cls.methods.add(ctor);
       }
-
+*/
       // Lower optional `do ... end` block methods into the struct
       unowned Prism.Node? blk = Prism.Bridge.call_block(val);
       if (blk != null && blk.type == Prism.NodeType.BLOCK_NODE) {
@@ -483,7 +550,7 @@ namespace Ruby2Vala.Parser {
       if (raw_sup == null) return false;
       var trimmed = raw_sup.strip();
 
-      // 1. Implicit Struct: `class Simple < { a: Type, b: Type }`
+            // 1. Implicit Struct: `class Simple < { a: Type, b: default_val }`
       if (trimmed.has_prefix("{") && trimmed.has_suffix("}")) {
         var sub_p = new Prism.Parser(trimmed.data);
         unowned Prism.Node root = sub_p.parse();
@@ -492,6 +559,10 @@ namespace Ruby2Vala.Parser {
           cls.is_struct = true;
           cls.super_class = null;
           cls.is_gobject = false;
+          var member_defaults = new Gee.ArrayList<Ir.Expr?> ();
+          unowned var prev_parser = this.parser;
+          this.parser = sub_p;
+
           unowned var elems = Prism.Bridge.hash_elements(stmts.get(0));
           for (size_t i = 0; i < elems.size; i++) {
             unowned Prism.Node assoc = elems.get(i);
@@ -502,22 +573,62 @@ namespace Ruby2Vala.Parser {
             var fname = Prism.Bridge.slice(k.location).strip();
             if (fname.has_suffix(":")) fname = fname.substring(0, fname.length - 1);
             if (fname.has_prefix(":")) fname = fname.substring(1);
-            var tslice = Prism.Bridge.slice(v.location).strip();
+
+            RbType mtype;
+            Ir.Expr? mdef = null;
+            bool is_type_node = (v.type == Prism.NodeType.CONSTANT_READ_NODE ||
+                                 v.type == Prism.NodeType.CONSTANT_PATH_NODE ||
+                                 v.type == Prism.NodeType.CALL_NODE);
+            if (is_type_node) {
+              var tslice = Prism.Bridge.slice(v.location).strip();
+              mtype = YardMeta.parse_type(tslice);
+            } else {
+              mdef = lower_expr(v);
+              mtype = (mdef.inferred_type.kind != TypeKind.UNKNOWN) ? mdef.inferred_type.copy() : RbType.unknown();
+            }
+
             var fld = new Ir.FieldDecl();
             fld.name = fname;
-            fld.rb_type = YardMeta.parse_type(tslice);
+            fld.rb_type = mtype;
             cls.fields.add(fld);
+
             var prop = new Ir.PropertyDecl();
             prop.name = fname;
-            prop.rb_type = fld.rb_type.copy();
+            prop.rb_type = mtype;
             prop.has_getter = true;
             prop.has_setter = true;
             cls.properties.add(prop);
+            member_defaults.add(mdef);
+          }
+          this.parser = prev_parser;
 
+          if (cls.fields.size > 0) {
+            var ctor = new Ir.MethodDecl();
+            ctor.name = "initialize";
+            ctor.is_constructor = true;
+            ctor.body = new Ir.Block();
+            for (int i = 0; i < cls.fields.size; i++) {
+              var fd = cls.fields.get(i);
+              var mdef = member_defaults.get(i);
+              var p = new Ir.ParamDecl();
+              p.name = fd.name;
+              p.rb_type = fd.rb_type;
+              p.is_explicit = (fd.rb_type.kind != TypeKind.UNKNOWN);
+              if (mdef != null) p.default_value = mdef;
+              ctor.params.add(p);
+
+              var assign = new Ir.AssignStmt();
+              assign.target_kind = Ir.AssignTargetKind.IVAR;
+              assign.target_name = "@" + fd.name;
+              assign.value = new Ir.VarRefExpr() { name = fd.name, kind = Ir.AssignTargetKind.LOCAL, inferred_type = fd.rb_type };
+              ctor.body.statements.add(assign);
+            }
+            cls.methods.add(ctor);
           }
           return true;
         }
       }
+
 
       // 2. Superclass Array Initializer: `class Foo < [T, ...]` OR `class FooType < [:one, :two, three_is_four: 4, reserved_to: 9]`
       if (trimmed.has_prefix("[") && trimmed.has_suffix("]")) {
@@ -1733,6 +1844,28 @@ if (meta.var_type != null) {
         }
         return sup;
       }
+
+      case Prism.NodeType.KEYWORD_HASH_NODE: {
+        var h = new Ir.HashExpr();
+        unowned Prism.NodeList? kw_elems = Prism.Bridge.keyword_hash_elements(node);
+        if (kw_elems != null) {
+          for (size_t j = 0; j < kw_elems.size; j++) {
+            unowned Prism.Node el = kw_elems.get(j);
+            if (el.type == Prism.NodeType.ASSOC_NODE) {
+              unowned Prism.Node? k_node = Prism.Bridge.assoc_key(el);
+              unowned Prism.Node? v_node = Prism.Bridge.assoc_value(el);
+              if (k_node != null && v_node != null) {
+                var kexpr = lower_expr(k_node);
+                var vexpr = lower_expr(v_node);
+                h.entries.add(new Ir.HashEntry() { key = kexpr, value = vexpr });
+              }
+            }
+          }
+        }
+        return h;
+      }
+
+
 
       case Prism.NodeType.HASH_NODE : {
           var h = new Ir.HashExpr();
