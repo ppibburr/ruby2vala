@@ -239,7 +239,7 @@ namespace Ruby2Vala.Ir {
   // --- Statements & Blocks ---
 
   public abstract class Stmt : Node {
-    public int line { get; set; default = 0; }
+    //public int line { get; set; default = 0; }
 
   }
 

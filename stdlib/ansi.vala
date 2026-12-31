@@ -56,6 +56,7 @@ namespace Ruby.Ansi {
 
 // @src-line 48 "/home/ppibburr/q/stdlib/ansi.rb"
         public AnsiString (string initial = "") {
+// @src-line 49 "/home/ppibburr/q/stdlib/ansi.rb"
             this._buf = new GLib.StringBuilder (initial);
 
         }
@@ -63,50 +64,61 @@ namespace Ruby.Ansi {
 
 // @src-line 56 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString _op_shl (string str) {
+// @src-line 57 "/home/ppibburr/q/stdlib/ansi.rb"
             this._buf.append (str);
 
+// @src-line 60 "/home/ppibburr/q/stdlib/ansi.rb"
             return ((Ansi.AnsiString) (this));
         }
 
 
 // @src-line 66 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString bold (string text = "", Ruby.Ansi.Reset reset = Reset.ALL) {
+// @src-line 67 "/home/ppibburr/q/stdlib/ansi.rb"
             this._buf.append_printf ("\x1b[%dm%s", (int) Graphics.BOLD, text);
             if (reset != Reset.NONE) {
               this._buf.append_printf ("\x1b[%dm", (int) reset);
             }
 
+// @src-line 73 "/home/ppibburr/q/stdlib/ansi.rb"
             return ((Ansi.AnsiString) (this));
         }
 
 
 // @src-line 79 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString bold_bang (string text = "", Ruby.Ansi.Reset reset = Reset.ALL) {
+// @src-line 80 "/home/ppibburr/q/stdlib/ansi.rb"
             clear (Reset.ALL);
+// @src-line 81 "/home/ppibburr/q/stdlib/ansi.rb"
             return bold (text, reset);
         }
 
 
 // @src-line 87 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString invert (string text = "", Ruby.Ansi.Reset reset = Reset.ALL) {
+// @src-line 88 "/home/ppibburr/q/stdlib/ansi.rb"
             this._buf.append_printf ("\x1b[%dm%s", (int) Graphics.INVERT, text);
             if (reset != Reset.NONE) {
               this._buf.append_printf ("\x1b[%dm", (int) reset);
             }
 
+// @src-line 94 "/home/ppibburr/q/stdlib/ansi.rb"
             return ((Ansi.AnsiString) (this));
         }
 
 
 // @src-line 100 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString invert_bang (string text = "", Ruby.Ansi.Reset reset = Reset.ALL) {
+// @src-line 101 "/home/ppibburr/q/stdlib/ansi.rb"
             clear (Reset.ALL);
+// @src-line 102 "/home/ppibburr/q/stdlib/ansi.rb"
             return invert (text, reset);
         }
 
 
 // @src-line 110 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString cell (string text, Ruby.Ansi.Color foreground = Color.DEFAULT, Ruby.Ansi.Color background = Color.DEFAULT, Ruby.Ansi.Reset reset = Reset.ALL) {
+// @src-line 111 "/home/ppibburr/q/stdlib/ansi.rb"
             int fg = (foreground == Color.DEFAULT) ? 39 : (30 + (int) foreground);
             int bg = (background == Color.DEFAULT) ? 49 : (40 + (int) background);
             this._buf.append_printf ("\x1b[%d;%dm%s", fg, bg, text);
@@ -114,32 +126,40 @@ namespace Ruby.Ansi {
               this._buf.append_printf ("\x1b[%dm", (int) reset);
             }
 
+// @src-line 119 "/home/ppibburr/q/stdlib/ansi.rb"
             return ((Ansi.AnsiString) (this));
         }
 
 
 // @src-line 127 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString cell_bang (string text, Ruby.Ansi.Color foreground = Color.DEFAULT, Ruby.Ansi.Color background = Color.DEFAULT, Ruby.Ansi.Reset reset = Reset.ALL) {
+// @src-line 128 "/home/ppibburr/q/stdlib/ansi.rb"
             clear (Reset.ALL);
+// @src-line 129 "/home/ppibburr/q/stdlib/ansi.rb"
             return cell (text, foreground, background, reset);
         }
 
 
 // @src-line 134 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString clear (Ruby.Ansi.Reset code = Reset.ALL) {
+// @src-line 135 "/home/ppibburr/q/stdlib/ansi.rb"
             if (code != Reset.NONE) {
               this._buf.append_printf ("\x1b[%dm", (int) code);
             }
 
+// @src-line 140 "/home/ppibburr/q/stdlib/ansi.rb"
             return ((Ansi.AnsiString) (this));
         }
 
 
 // @src-line 144 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual string to_s () {
+// @src-line 145 "/home/ppibburr/q/stdlib/ansi.rb"
             var res = "";
+// @src-line 146 "/home/ppibburr/q/stdlib/ansi.rb"
             res = this._buf.str;
 
+// @src-line 149 "/home/ppibburr/q/stdlib/ansi.rb"
             return res;
         }
 

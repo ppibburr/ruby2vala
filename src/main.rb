@@ -3,6 +3,33 @@ package "src/ast/RbType.vala"
 package "src/ast/IrNodes.vala"
 package "stdlib/ansi.vala"
 
+class R2VDiagnostic
+  # @return [String]
+  attr_accessor :file
+  # @return [Integer]
+  attr_accessor :line
+  # @return [Integer]
+  attr_accessor :col
+  # @return [Integer]
+  attr_accessor :span_len
+  # @return [String]
+  attr_accessor :kind
+  # @return [String]
+  attr_accessor :stage
+  # @return [String]
+  attr_accessor :reason
+
+  def initialize
+    @file = ""
+    @line = 0
+    @col = 0
+    @span_len = 1
+    @kind = "error"
+    @stage = "r2v"
+    @reason = ""
+  end
+end
+
 class CompileError
   # @param vala_code [String]
   # @param vala_line [Integer]
@@ -21,60 +48,162 @@ class CompileError
     return ["", ""]
   end
 
+  # Extract quoted identifier (`foo` or 'foo') from error message for caret alignment
+  # @param reason [String]
+  # @return [String]
+  def self.extract_token(reason)
+    if reason =~ /`([^'\n]+)'/
+      return $1
+    elsif reason =~ /'([^'\n]+)'/
+      return $1
+    end
+    return ""
+  end
+
   # @param stage [String]
   # @param raw_msg [String]
   # @param vala_code [String?]
-  # @return [String]
-  def self.format(stage, raw_msg, vala_code = nil)
-    file = ""
-    line_num = 0
-    reason = raw_msg.strip
-    err = " error "
-
-    if reason =~ /^(.*?\.rb):(.*?):([0-9]+):\s*(.*)$/
-      file = $1
-      err = " #{$2} "
-      line_num = $3.to_i
-      reason = $4
-    elsif reason =~ /^.*?\/rb2v_[^:]+\.vala:([0-9]+)\.[0-9]+-[0-9]+\.[0-9]+:\s*error:\s*([^\n]*)/
-      v_line = $1.to_i
-      reason = $2
-
-      if vala_code != nil
-        mapped = resolve_src_line(vala_code, v_line)
-        if mapped[0].length > 0
-          file = mapped[0]
-          line_num = mapped[1].to_i
+  # @return [Array<R2VDiagnostic>]
+  def self.parse_all(stage, raw_msg, vala_code = nil)
+    diags = []
+    lines = raw_msg.split("\n")
+    i = 0
+    while i < lines.length
+      ln = lines[i].strip
+      if ln =~ /^(.*?\.rb):([^:]+):([0-9]+):([0-9]+):\s*(.*)$/
+        d = R2VDiagnostic.new
+        d.file = $1
+        d.kind = $2
+        d.line = $3.to_i
+        d.col = $4.to_i
+        d.reason = $5
+        d.stage = stage
+        tok = extract_token(d.reason)
+        d.span_len = tok.length > 0 ? tok.length : 1
+        diags << d
+      elsif ln =~ /^(.*?\.rb):([^:]+):([0-9]+):\s*(.*)$/
+        d = R2VDiagnostic.new
+        d.file = $1
+        d.kind = $2
+        d.line = $3.to_i
+        d.reason = $4
+        d.stage = stage
+        tok = extract_token(d.reason)
+        d.span_len = tok.length > 0 ? tok.length : 1
+        diags << d
+      elsif ln =~ /^.*?\/rb2v_[^:]+\.vala:([0-9]+)\.([0-9]+)-[0-9]+\.([0-9]+):\s*error:\s*(.*)$/
+        v_line = $1.to_i
+        c1 = $2.to_i
+        c2 = $3.to_i
+        d = R2VDiagnostic.new
+        d.kind = "error"
+        d.stage = stage
+        d.reason = $4
+        d.span_len = c2 >= c1 ? (c2 - c1 + 1) : 1
+        if vala_code != nil
+          mapped = resolve_src_line(vala_code, v_line)
+          if mapped[0].length > 0
+            d.file = mapped[0]
+            d.line = mapped[1].to_i
+          end
         end
+        diags << d
+      elsif ln =~ /^.*?\.vala\.c:([0-9]+):([0-9]+):\s*error:\s*(.*)$/
+        d = R2VDiagnostic.new
+        d.file = "generated C"
+        d.line = $1.to_i
+        d.col = $2.to_i
+        d.kind = "cc error"
+        d.stage = "cc"
+        d.reason = $3
+        diags << d
       end
+      i += 1
     end
+    return diags
+  end
 
+  # @param d [R2VDiagnostic]
+  # @return [String]
+  def self.render_one(d)
     msg = Ruby::Ansi::AnsiString.new
     msg.invert(" R2V ") << " "
-    msg.cell(err, :blue, :red) << " "
+    msg.cell(" #{d.kind} ", Ruby::Ansi::Color::WHITE, Ruby::Ansi::Color::RED) << " "
 
-    if file.length > 0 && line_num > 0
-      msg.bold("#{file}:#{line_num}") << " "
+    if d.file.length > 0 && d.line > 0
+      loc = d.col > 0 ? "#{d.file}:#{d.line}:#{d.col}" : "#{d.file}:#{d.line}"
+      msg.bold(loc) << " "
     end
 
-    msg.cell("[#{stage}]", :cyan) << " #{reason}\n"
+    msg.cell("[#{d.stage}]", Ruby::Ansi::Color::CYAN) << " #{d.reason}\n"
 
-    if file.length > 0 && line_num > 0 && GLib::FileUtils.test(file, GLib::FileTest::IS_REGULAR)
+    if d.file.length > 0 && d.line > 0 && GLib::FileUtils.test(d.file, GLib::FileTest::IS_REGULAR)
       src = ""
-      GLib::FileUtils.get_contents(file, src)
-
+      GLib::FileUtils.get_contents(d.file, src)
       slines = src.split("\n")
 
-      if line_num - 1 >= 0 && line_num - 1 < slines.length
-        bad_line = slines[line_num - 1]
+      if d.line - 1 >= 0 && d.line - 1 < slines.length
+        bad_line = slines[d.line - 1]
+        gutter = "#{d.line} |"
         msg << "  "
-        msg.cell("#{line_num} |", Ruby::Ansi::Color::YELLOW) << " #{bad_line}\n"
+        msg.cell(gutter, Ruby::Ansi::Color::YELLOW) << " #{bad_line}\n"
+
+        # Align caret column via explicit column or quoted token lookup on bad_line
+        caret_col = d.col
+        caret_len = d.span_len
+        tok = extract_token(d.reason)
+        if tok.length > 0
+          idx = bad_line.index_of(tok)
+          if idx >= 0
+            caret_col = idx + 1
+            caret_len = tok.length
+          end
+        end
+        if caret_col <= 0
+          stripped = bad_line.strip
+          lead = bad_line.index_of(stripped)
+          caret_col = lead >= 0 ? (lead + 1) : 1
+          caret_len = stripped.length > 0 ? stripped.length : 1
+        end
+
+        pad_gutter = " " * gutter.length
+        pad_col = " " * (caret_col - 1)
+        tildes = caret_len > 1 ? ("~" * (caret_len - 1)) : ""
+        msg << "  "
+        msg.cell(pad_gutter, Ruby::Ansi::Color::YELLOW) << " #{pad_col}"
+        msg.cell("^#{tildes}", Ruby::Ansi::Color::RED) << "\n"
       end
     end
 
     return msg.to_s
   end
+
+  # @param stage [String]
+  # @param raw_msg [String]
+  # @param vala_code [String?]
+  # @return [String]
+  def self.format(stage, raw_msg, vala_code = nil)
+    diags = parse_all(stage, raw_msg, vala_code)
+    if diags.length == 0
+      fallback = R2VDiagnostic.new
+      fallback.stage = stage
+      fallback.reason = raw_msg.strip
+      return render_one(fallback)
+    end
+
+    out = Ruby::Ansi::AnsiString.new
+    i = 0
+    while i < diags.length
+      out << render_one(diags[i])
+      i += 1
+    end
+    if diags.length > 1
+      out.bold("R2V: #{diags.length} errors found.") << "\n"
+    end
+    return out.to_s
+  end
 end
+
 
 
 class R2V
@@ -490,13 +619,11 @@ class R2V
     GLib::FileUtils.unlink(temp_vala)
 
     if exit_status != 0
-      GLib.printerr("#{stde}\n") if stde
-      
-      puts CompileError.format("valac", stde, vala_code)
-      
-      GLib.printerr("valac compilation failed.\n")
+      GLib.printerr("#{stde}\n") if stde != nil && ENV["R2V_DEBUG"] != nil
+      GLib.printerr(CompileError.format("valac", stde ? stde : "valac compilation failed", vala_code))
       GLib::Process.exit(1)
     end
+
 
     if @is_lib
       write_deps(out_dir, stem, use_shared_rt, external_pkgs)

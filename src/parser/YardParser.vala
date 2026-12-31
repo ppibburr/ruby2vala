@@ -15,8 +15,11 @@ namespace Ruby2Vala.Parser {
 
 // @src-line 16 "/home/ppibburr/q/src/parser/YardParser.rb"
         public YardTagInfo (string category, string syntax, string summary) {
+// @src-line 17 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.category = category;
+// @src-line 18 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.syntax = syntax;
+// @src-line 19 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.summary = summary;
         }
 
@@ -79,97 +82,168 @@ namespace Ruby2Vala.Parser {
 
 // @src-line 86 "/home/ppibburr/q/src/parser/YardParser.rb"
         public YardMeta () {
+// @src-line 88 "/home/ppibburr/q/src/parser/YardParser.rb"
             this._params = new Gee.HashMap<string, Ruby2Vala.RbType> ();
+// @src-line 90 "/home/ppibburr/q/src/parser/YardParser.rb"
             this._param_dirs = new Gee.HashMap<string, Ruby2Vala.Ir.ParamDirection> ();
+// @src-line 93 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _arr_0 = new Gee.ArrayList<string> ();
             this._generic_params = _arr_0;
+// @src-line 94 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _arr_1 = new Gee.ArrayList<Ruby2Vala.RbType> ();
             this._yield_params = _arr_1;
+// @src-line 95 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _arr_2 = new Gee.ArrayList<string> ();
             this._prerequisites = _arr_2;
+// @src-line 96 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _arr_3 = new Gee.ArrayList<string> ();
             this.throws_types = _arr_3;
+// @src-line 97 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_gobject = false;
+// @src-line 98 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_abstract = false;
+// @src-line 99 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_signal = false;
+// @src-line 100 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_delegate = false;
+// @src-line 101 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_override = false;
+// @src-line 102 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_property = false;
+// @src-line 103 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_get = false;
+// @src-line 104 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_set = false;
+// @src-line 105 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_async = false;
+// @src-line 106 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_struct = false;
+// @src-line 107 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_extern = false;
+// @src-line 108 "/home/ppibburr/q/src/parser/YardParser.rb"
             this.is_enum = false;
+// @src-line 111 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _arr_4 = new Gee.ArrayList<string> ();
             this._included_names = _arr_4;
+// @src-line 113 "/home/ppibburr/q/src/parser/YardParser.rb"
             this._fields = new Gee.HashMap<string, Ruby2Vala.RbType> ();
         }
 
 
 // @src-line 117 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static Gee.ArrayList<YardTagInfo> registered_tags () {
+// @src-line 119 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _arr_5 = new Gee.ArrayList<YardTagInfo> ();
             Gee.ArrayList<YardTagInfo> tags = _arr_5;
+// @src-line 122 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @param name [Type]", "Declares parameter type (`in` default)"));
+// @src-line 123 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @param out name [Type]", "Declares Vala `out` parameter direction"));
+// @src-line 124 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @param ref name [Type]", "Declares Vala `ref` parameter direction"));
+// @src-line 125 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @return [Type]", "Declares method or delegate return type"));
+// @src-line 126 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @type [Type]", "Annotates local variable, constant, or attr type"));
+// @src-line 127 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @field name [Type]", "Declares struct or class field type"));
+// @src-line 128 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @generic [T, U]", "Declares generic type parameters on class or method"));
+// @src-line 129 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @yield [A, B] -> Ret", "Declares block parameter types and return type"));
+// @src-line 130 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @throws [ErrorType]", "Marks a method or abstract interface method as `throws ErrorType` (defaults to `GLib.Error`)"));
+// @src-line 134 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @namespace Foo::Bar", "Wraps declarations in Vala `namespace Foo.Bar`"));
+// @src-line 135 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @gobject", "Inherits class from `GLib.Object`"));
+// @src-line 136 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @struct", "Emits `class` (or `Struct.new`) as a Vala value `struct`"));
+// @src-line 137 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @abstract", "Marks class or method `abstract` in Vala"));
+// @src-line 138 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @override", "Forces `override` modifier on method"));
+// @src-line 139 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @pre-req TypeA, TypeB", "Declares interface prerequisites (`: TypeA, TypeB`)"));
+// @src-line 140 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @include ModA, ModB", "Includes Vala interfaces in comment-only class decls"));
+// @src-line 141 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @parent BaseClass", "Sets superclass in comment-only class decls"));
+// @src-line 142 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @enum", "Emits `class` as a Vala `enum` from constant members"));
+// @src-line 146 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Properties & Signals", "# @property", "Emits method or attr as a GObject property"));
+// @src-line 147 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Properties & Signals", "# @get / # @set", "Emits custom GObject property getter or setter"));
+// @src-line 148 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Properties & Signals", "# @signal", "Emits method declaration as a GObject `signal`"));
+// @src-line 151 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Concurrency & Delegates", "# @async", "Emits method as Vala `async` (supports `defer` / `await`)"));
+// @src-line 152 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Concurrency & Delegates", "# @delegate [Name]", "Declares a Vala `delegate` type signature"));
+// @src-line 155 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("FFI & Declarations", "# @extern", "Registers external VAPI/C symbol without emitting body"));
+// @src-line 156 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("FFI & Declarations", "# @method name", "Comment-only method or C extern declaration"));
+// @src-line 157 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("FFI & Declarations", "# @class Name", "Comment-only external class declaration"));
+// @src-line 158 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("FFI & Declarations", "# @iface Name", "Comment-only external interface declaration"));
+// @src-line 159 "/home/ppibburr/q/src/parser/YardParser.rb"
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("FFI & Declarations", "# @struct Name", "Comment-only external struct declaration"));
+// @src-line 161 "/home/ppibburr/q/src/parser/YardParser.rb"
             return tags;
         }
 
 
 // @src-line 165 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static string format_tags_help () {
+// @src-line 167 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _arr_6 = new Gee.ArrayList<string> ();
             Gee.ArrayList<string> lines = _arr_6;
+// @src-line 168 "/home/ppibburr/q/src/parser/YardParser.rb"
             lines.add ("Ruby2Vala Supported YARD Tags:");
+// @src-line 169 "/home/ppibburr/q/src/parser/YardParser.rb"
             lines.add ("");
+// @src-line 170 "/home/ppibburr/q/src/parser/YardParser.rb"
             var current_cat = "";
+// @src-line 171 "/home/ppibburr/q/src/parser/YardParser.rb"
             var tags = Ruby2Vala.Parser.YardMeta.registered_tags ();
+// @src-line 172 "/home/ppibburr/q/src/parser/YardParser.rb"
             int64 i = 0;
+// @src-line 173 "/home/ppibburr/q/src/parser/YardParser.rb"
             while ((i < ((int64) tags.size))) {
+// @src-line 174 "/home/ppibburr/q/src/parser/YardParser.rb"
                 var t = RubyRuntime.list_at (tags, i);
+// @src-line 175 "/home/ppibburr/q/src/parser/YardParser.rb"
                 if ((t.category != current_cat)) {
+// @src-line 176 "/home/ppibburr/q/src/parser/YardParser.rb"
                     if ((((int64) current_cat.length) > 0)) {
                         lines.add ("");
                     }
+// @src-line 177 "/home/ppibburr/q/src/parser/YardParser.rb"
                     lines.add (("[" + t.category + "]"));
+// @src-line 178 "/home/ppibburr/q/src/parser/YardParser.rb"
                     current_cat = t.category;
                 }
+// @src-line 180 "/home/ppibburr/q/src/parser/YardParser.rb"
                 int64 pad = (28 - ((int64) t.syntax.length));
+// @src-line 181 "/home/ppibburr/q/src/parser/YardParser.rb"
                 var spaces = ((pad > 1) ? RubyRuntime.string_repeat (" ", (int64) (pad)) : "  ");
+// @src-line 182 "/home/ppibburr/q/src/parser/YardParser.rb"
                 lines.add (("  " + t.syntax + spaces + t.summary));
+// @src-line 183 "/home/ppibburr/q/src/parser/YardParser.rb"
                 i += 1;
             }
+// @src-line 185 "/home/ppibburr/q/src/parser/YardParser.rb"
             lines.add ("");
+// @src-line 186 "/home/ppibburr/q/src/parser/YardParser.rb"
             lines.add ("Type Syntax Examples:");
+// @src-line 187 "/home/ppibburr/q/src/parser/YardParser.rb"
             lines.add ("  Integer, Float, Boolean, String, Dynamic, void, CInt, SizeT, UInt8");
+// @src-line 188 "/home/ppibburr/q/src/parser/YardParser.rb"
             lines.add ("  String? (nullable), Array<String>, Hash<String, Integer>, UInt8[]");
+// @src-line 189 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _jsb_7 = new GLib.StringBuilder ();
             for (int _ji_8 = 0; _ji_8 < lines.size; _ji_8++) { if (_ji_8 > 0) _jsb_7.append ("\n"); _jsb_7.append (lines.get (_ji_8)); }
             return _jsb_7.str;
@@ -178,221 +252,343 @@ namespace Ruby2Vala.Parser {
 
 // @src-line 195 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static YardMeta parse_comments (Gee.ArrayList<string> lines) {
+// @src-line 196 "/home/ppibburr/q/src/parser/YardParser.rb"
             var meta = new Ruby2Vala.Parser.YardMeta ();
+// @src-line 198 "/home/ppibburr/q/src/parser/YardParser.rb"
             int64 i = 0;
+// @src-line 199 "/home/ppibburr/q/src/parser/YardParser.rb"
             while ((i < ((int64) lines.size))) {
+// @src-line 200 "/home/ppibburr/q/src/parser/YardParser.rb"
                 var line = RubyRuntime.list_at (lines, i).strip ();
+// @src-line 201 "/home/ppibburr/q/src/parser/YardParser.rb"
                 i += 1;
+// @src-line 203 "/home/ppibburr/q/src/parser/YardParser.rb"
                 if (line.has_prefix ("#")) {
+// @src-line 204 "/home/ppibburr/q/src/parser/YardParser.rb"
                     line = line.substring ((long) (1), (long) ((((int64) line.length) - 1))).strip ();
                 }
+// @src-line 207 "/home/ppibburr/q/src/parser/YardParser.rb"
                 if ((line == "@gobject")) {
+// @src-line 208 "/home/ppibburr/q/src/parser/YardParser.rb"
                       meta.is_gobject = true;
                 } else {
                     if (line.has_prefix ("@param ")) {
+// @src-line 210 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var rest = line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ();
+// @src-line 211 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var dir = Ruby2Vala.Ir.ParamDirection.IN;
+// @src-line 213 "/home/ppibburr/q/src/parser/YardParser.rb"
                         if (rest.has_prefix ("out ")) {
+// @src-line 214 "/home/ppibburr/q/src/parser/YardParser.rb"
                             dir = Ruby2Vala.Ir.ParamDirection.OUT;
+// @src-line 215 "/home/ppibburr/q/src/parser/YardParser.rb"
                             rest = rest.substring ((long) (4), (long) ((((int64) rest.length) - 4))).strip ();
                         } else {
                             if (rest.has_prefix ("ref ")) {
+// @src-line 217 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 dir = Ruby2Vala.Ir.ParamDirection.REF;
+// @src-line 218 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 rest = rest.substring ((long) (4), (long) ((((int64) rest.length) - 4))).strip ();
                             }
                         }
+// @src-line 221 "/home/ppibburr/q/src/parser/YardParser.rb"
                         if (rest.has_prefix ("[")) {
+// @src-line 222 "/home/ppibburr/q/src/parser/YardParser.rb"
                             int64? close_idx = RubyRuntime.string_index (rest, "]");
+// @src-line 223 "/home/ppibburr/q/src/parser/YardParser.rb"
                             if ((close_idx != null && close_idx > 0)) {
+// @src-line 224 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 var type_str = rest.substring ((long) (1), (long) ((close_idx - 1)));
+// @src-line 225 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 var key = ("_" + (((int64) meta.params.size)).to_string ());
+// @src-line 226 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 meta.params.set (key, Ruby2Vala.Parser.YardMeta.parse_type (type_str));
+// @src-line 227 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 meta.param_dirs.set (key, dir);
                             }
                         } else {
+// @src-line 230 "/home/ppibburr/q/src/parser/YardParser.rb"
                             int64? sp = RubyRuntime.string_index (rest, " ");
+// @src-line 231 "/home/ppibburr/q/src/parser/YardParser.rb"
                             if ((sp != null && sp > 0)) {
+// @src-line 232 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 var pname = rest.substring ((long) (0), (long) (sp)).strip ();
+// @src-line 233 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest.substring ((long) ((sp + 1)), (long) (((((int64) rest.length) - sp) - 1))));
+// @src-line 234 "/home/ppibburr/q/src/parser/YardParser.rb"
                                 if ((tstr != null)) {
+// @src-line 235 "/home/ppibburr/q/src/parser/YardParser.rb"
                                     meta.params.set (pname, Ruby2Vala.Parser.YardMeta.parse_type (((string) (tstr))));
+// @src-line 236 "/home/ppibburr/q/src/parser/YardParser.rb"
                                     meta.param_dirs.set (pname, dir);
                                 }
                             }
                         }
                     } else {
                         if (((line == "@async") || line.has_prefix ("@async "))) {
+// @src-line 242 "/home/ppibburr/q/src/parser/YardParser.rb"
                               meta.is_async = true;
                         } else {
                             if (((line == "@property") || line.has_prefix ("@property "))) {
+// @src-line 245 "/home/ppibburr/q/src/parser/YardParser.rb"
                                   meta.is_property = true;
                             } else {
                                 if (((line == "@get") || line.has_prefix ("@get "))) {
+// @src-line 247 "/home/ppibburr/q/src/parser/YardParser.rb"
                                       meta.is_get = true;
                                 } else {
                                     if (((line == "@set") || line.has_prefix ("@set "))) {
+// @src-line 249 "/home/ppibburr/q/src/parser/YardParser.rb"
                                           meta.is_set = true;
                                     } else {
                                         if (((line == "@signal") || line.has_prefix ("@signal "))) {
+// @src-line 252 "/home/ppibburr/q/src/parser/YardParser.rb"
                                               meta.is_signal = true;
                                         } else {
                                             if (((line == "@delegate") || line.has_prefix ("@delegate "))) {
+// @src-line 254 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                   meta.is_delegate = true;
+// @src-line 255 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                 if ((((int64) line.length) > 9)) {
+// @src-line 256 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                       meta.delegate_name = ((string?) (line.substring ((long) (9), (long) ((((int64) line.length) - 9))).strip ()));
                                                 }
                                             } else {
                                                 if (line.has_prefix ("@namespace ")) {
+// @src-line 259 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                       meta.namespace_name = ((string?) (line.substring ((long) (11), (long) ((((int64) line.length) - 11))).strip ().replace ("::", ".")));
                                                 } else {
                                                     if ((((line.has_prefix ("@pre-req ") || line.has_prefix ("@pre-reqs ")) || line.has_prefix ("@prerequisite ")) || line.has_prefix ("@prerequisites "))) {
+// @src-line 262 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                         int64? sp = RubyRuntime.string_index (line, " ");
+// @src-line 263 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                         if ((sp != null)) {
+// @src-line 264 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                             var rest = line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ();
+// @src-line 265 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                             var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest);
+// @src-line 266 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                             var raw_list = ((tstr != null) ? tstr : rest);
+// @src-line 267 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                             var pparts = new Gee.ArrayList<string>.wrap (raw_list.split (","));
+// @src-line 268 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                             int64 p_idx = 0;
+// @src-line 269 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                             while ((p_idx < ((int64) pparts.size))) {
+// @src-line 270 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 var clean = RubyRuntime.list_at (pparts, p_idx).strip ().replace ("::", ".");
+// @src-line 271 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 if (((((int64) clean.length) > 0) && (!(meta.prerequisites.contains (clean))))) {
                                                                     meta.prerequisites.add (clean);
                                                                 }
+// @src-line 272 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 p_idx += 1;
                                                             }
                                                         }
                                                     } else {
                                                         if (line.has_prefix ("@return ")) {
+// @src-line 276 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                             var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (8), (long) ((((int64) line.length) - 8))));
+// @src-line 277 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                             if ((tstr != null)) {
+// @src-line 278 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                   meta.return_type = ((Ruby2Vala.RbType?) (Ruby2Vala.Parser.YardMeta.parse_type (((string) (tstr)))));
                                                             }
                                                         } else {
                                                             if (line.has_prefix ("@yield ")) {
+// @src-line 287 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 var rest = line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ();
+// @src-line 288 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest);
+// @src-line 289 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 if (((tstr != null) && (((int64) tstr.length) > 0))) {
+// @src-line 290 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                     var yparts = new Gee.ArrayList<string>.wrap (tstr.split (","));
+// @src-line 291 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                     int64 y_idx = 0;
+// @src-line 292 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                     while ((y_idx < ((int64) yparts.size))) {
+// @src-line 293 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                         var clean = RubyRuntime.list_at (yparts, y_idx).strip ();
+// @src-line 294 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                         if ((((int64) clean.length) > 0)) {
+// @src-line 295 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                             meta.yield_params.add (Ruby2Vala.Parser.YardMeta.parse_type (clean));
                                                                         }
+// @src-line 297 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                         y_idx += 1;
                                                                     }
                                                                 }
+// @src-line 301 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 int64? arrow_idx = RubyRuntime.string_index (rest, "->");
+// @src-line 303 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 if ((arrow_idx != null)) {
+// @src-line 304 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                     var ret_str = rest.substring ((long) ((arrow_idx + 2)), (long) (((((int64) rest.length) - arrow_idx) - 2))).strip ();
+// @src-line 305 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                     if ((ret_str.has_prefix ("[") && ret_str.has_suffix ("]"))) {
                                                                         ret_str = ret_str.substring ((long) (1), (long) ((((int64) ret_str.length) - 2))).strip ();
                                                                     }
+// @src-line 306 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                     if ((((int64) ret_str.length) > 0)) {
                                                                           meta.yield_return_type = ((Ruby2Vala.RbType?) (Ruby2Vala.Parser.YardMeta.parse_type (ret_str)));
                                                                     }
                                                                 }
                                                             } else {
                                                                 if (line.has_prefix ("@type ")) {
+// @src-line 311 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                     var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (6), (long) ((((int64) line.length) - 6))));
+// @src-line 313 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                     if ((tstr != null)) {
+// @src-line 314 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                           meta.var_type = ((Ruby2Vala.RbType?) (Ruby2Vala.Parser.YardMeta.parse_type (((string) (tstr)))));
                                                                     }
                                                                 } else {
                                                                     if (line.has_prefix ("@generic ")) {
+// @src-line 318 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                         var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (line.substring ((long) (9), (long) ((((int64) line.length) - 9))));
+// @src-line 320 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                         if ((tstr != null)) {
+// @src-line 321 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                             var gparts = new Gee.ArrayList<string>.wrap (tstr.split (","));
+// @src-line 322 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                             int64 g_idx = 0;
+// @src-line 324 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                             while ((g_idx < ((int64) gparts.size))) {
+// @src-line 325 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                 var clean = RubyRuntime.list_at (gparts, g_idx).strip ();
+// @src-line 327 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                 if (((((int64) clean.length) > 0) && (!(meta.generic_params.contains (clean))))) {
+// @src-line 328 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                     meta.generic_params.add (clean);
                                                                                 }
+// @src-line 331 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                 g_idx += 1;
                                                                             }
                                                                         }
                                                                     } else {
                                                                         if (((line == "@override") || line.has_prefix ("@override "))) {
+// @src-line 336 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                               meta.is_override = true;
                                                                         } else {
                                                                             if (line.has_prefix ("@method ")) {
+// @src-line 339 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                 var mname = line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ();
+// @src-line 341 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                 if (mname.has_prefix ("::")) {
+// @src-line 342 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                     mname = mname.substring ((long) (2), (long) ((((int64) mname.length) - 2)));
                                                                                 }
+// @src-line 345 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                   meta.method_decl_name = ((string?) (mname));
                                                                             } else {
                                                                                 if (((((line == "@throws") || line.has_prefix ("@throws ")) || (line == "@raise")) || line.has_prefix ("@raise "))) {
+// @src-line 347 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                     int64? sp = RubyRuntime.string_index (line, " ");
+// @src-line 348 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                     if ((sp != null)) {
+// @src-line 349 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                         var rest = line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ();
+// @src-line 350 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                         var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest);
+// @src-line 351 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                         var raw_list = ((tstr != null) ? tstr : rest);
+// @src-line 352 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                         var tparts = new Gee.ArrayList<string>.wrap (raw_list.split (","));
+// @src-line 353 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                         int64 t_idx = 0;
+// @src-line 354 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                         while ((t_idx < ((int64) tparts.size))) {
+// @src-line 355 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                             var clean = RubyRuntime.list_at (tparts, t_idx).strip ().replace ("::", ".");
+// @src-line 356 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                             if (((((int64) clean.length) > 0) && (!(meta.throws_types.contains (clean))))) {
                                                                                                 meta.throws_types.add (clean);
                                                                                             }
+// @src-line 357 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                             t_idx += 1;
                                                                                         }
                                                                                     } else {
+// @src-line 360 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                         if ((!(meta.throws_types.contains ("GLib.Error")))) {
                                                                                             meta.throws_types.add ("GLib.Error");
                                                                                         }
                                                                                     }
                                                                                 } else {
                                                                                     if (((line == "@abstract") || line.has_prefix ("@abstract "))) {
+// @src-line 364 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                           meta.is_abstract = true;
                                                                                     } else {
                                                                                         if (((line == "@extern") || line.has_prefix ("@extern "))) {
+// @src-line 367 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                               meta.is_extern = true;
                                                                                         } else {
                                                                                             if (line.has_prefix ("@class ")) {
+// @src-line 370 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                   meta.class_decl_name = ((string?) (line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ()));
                                                                                             } else {
                                                                                                 if ((line.has_prefix ("@iface ") || line.has_prefix ("@interface "))) {
+// @src-line 373 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                     int64? sp = RubyRuntime.string_index (line, " ");
+// @src-line 374 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                     if ((sp != null)) {
                                                                                                           meta.iface_decl_name = ((string?) (line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ()));
                                                                                                     }
                                                                                                 } else {
                                                                                                     if ((line == "@struct")) {
+// @src-line 376 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                           meta.is_struct = true;
                                                                                                     } else {
                                                                                                         if (line.has_prefix ("@struct ")) {
+// @src-line 378 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                               meta.struct_decl_name = ((string?) (line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ()));
                                                                                                         } else {
                                                                                                             if (((line == "@enum") || line.has_prefix ("@enum "))) {
+// @src-line 380 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                   meta.is_enum = true;
                                                                                                             } else {
                                                                                                                 if (line.has_prefix ("@parent ")) {
+// @src-line 383 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                       meta.parent_name = ((string?) (line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ().replace ("::", ".")));
                                                                                                                 } else {
                                                                                                                     if ((line.has_prefix ("@includes ") || line.has_prefix ("@include "))) {
+// @src-line 386 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                         int64? sp = RubyRuntime.string_index (line, " ");
+// @src-line 388 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                         if ((sp != null)) {
+// @src-line 389 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                             var rest = line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ();
+// @src-line 390 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                             var iparts = new Gee.ArrayList<string>.wrap (rest.split (","));
+// @src-line 391 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                             int64 i_idx = 0;
+// @src-line 393 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                             while ((i_idx < ((int64) iparts.size))) {
+// @src-line 394 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                                 var clean = RubyRuntime.list_at (iparts, i_idx).strip ().replace ("::", ".");
+// @src-line 395 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                                 if (((((int64) clean.length) > 0) && (!(meta.included_names.contains (clean))))) {
                                                                                                                                     meta.included_names.add (clean);
                                                                                                                                 }
+// @src-line 396 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                                 i_idx += 1;
                                                                                                                             }
                                                                                                                         }
                                                                                                                     } else {
                                                                                                                         if (line.has_prefix ("@field ")) {
+// @src-line 401 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                             var rest = line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ();
+// @src-line 402 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                             int64? sp = RubyRuntime.string_index (rest, " ");
+// @src-line 404 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                             if (((sp != null) && (sp != null && sp > 0))) {
+// @src-line 405 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                                 var fname = rest.substring ((long) (0), (long) (sp)).strip ();
+// @src-line 406 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                                 var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest.substring ((long) ((sp + 1)), (long) (((((int64) rest.length) - sp) - 1))));
+// @src-line 408 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                                 if ((tstr != null)) {
+// @src-line 409 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                                     meta.fields.set (fname, Ruby2Vala.Parser.YardMeta.parse_type (((string) (tstr))));
                                                                                                                                 }
                                                                                                                             }
@@ -424,137 +620,214 @@ namespace Ruby2Vala.Parser {
                     }
                 }
             }
+// @src-line 415 "/home/ppibburr/q/src/parser/YardParser.rb"
             return meta;
         }
 
 
 // @src-line 420 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static string? extract_bracket_type (string s) {
+// @src-line 421 "/home/ppibburr/q/src/parser/YardParser.rb"
             int64? start_idx = RubyRuntime.string_index (s, "[");
+// @src-line 422 "/home/ppibburr/q/src/parser/YardParser.rb"
             int64? end_idx = ((int64) s.last_index_of ("]"));
+// @src-line 423 "/home/ppibburr/q/src/parser/YardParser.rb"
             if (((start_idx != null) && (end_idx > start_idx))) {
+// @src-line 424 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return ((string?) (s.substring ((long) ((start_idx + 1)), (long) (((end_idx - start_idx) - 1))).strip ()));
             }
+// @src-line 426 "/home/ppibburr/q/src/parser/YardParser.rb"
             return null;
         }
 
 
 // @src-line 431 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static Ruby2Vala.RbType parse_type (string raw_type) {
+// @src-line 432 "/home/ppibburr/q/src/parser/YardParser.rb"
             var t = raw_type.strip ();
+// @src-line 433 "/home/ppibburr/q/src/parser/YardParser.rb"
             var nullable = false;
+// @src-line 436 "/home/ppibburr/q/src/parser/YardParser.rb"
             if (t.has_suffix ("?")) {
+// @src-line 437 "/home/ppibburr/q/src/parser/YardParser.rb"
                 nullable = true;
+// @src-line 438 "/home/ppibburr/q/src/parser/YardParser.rb"
                 t = t.substring ((long) (0), (long) ((((int64) t.length) - 1))).strip ();
             } else {
                 if ((t.contains (",") && (!(t.contains ("<"))))) {
+// @src-line 440 "/home/ppibburr/q/src/parser/YardParser.rb"
                     var parts = new Gee.ArrayList<string>.wrap (t.split (","));
+// @src-line 441 "/home/ppibburr/q/src/parser/YardParser.rb"
                     int64 p_idx = 0;
+// @src-line 442 "/home/ppibburr/q/src/parser/YardParser.rb"
                     while ((p_idx < ((int64) parts.size))) {
+// @src-line 443 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var p = RubyRuntime.list_at (parts, p_idx).strip ();
+// @src-line 444 "/home/ppibburr/q/src/parser/YardParser.rb"
                         if ((p == "nil")) {
+// @src-line 445 "/home/ppibburr/q/src/parser/YardParser.rb"
                             nullable = true;
                         } else {
+// @src-line 447 "/home/ppibburr/q/src/parser/YardParser.rb"
                             t = p;
                         }
+// @src-line 449 "/home/ppibburr/q/src/parser/YardParser.rb"
                         p_idx += 1;
                     }
                 }
             }
+// @src-line 454 "/home/ppibburr/q/src/parser/YardParser.rb"
             int64? lt = RubyRuntime.string_index (t, "<");
+// @src-line 455 "/home/ppibburr/q/src/parser/YardParser.rb"
             if ((((lt != null) && (lt != null && lt > 0)) && t.has_suffix (">"))) {
+// @src-line 456 "/home/ppibburr/q/src/parser/YardParser.rb"
                 var base_name = t.substring ((long) (0), (long) (lt)).strip ();
+// @src-line 457 "/home/ppibburr/q/src/parser/YardParser.rb"
                 var inner = t.substring ((long) ((lt + 1)), (long) (((((int64) t.length) - lt) - 2))).strip ();
+// @src-line 459 "/home/ppibburr/q/src/parser/YardParser.rb"
                 if ((base_name == "Array")) {
+// @src-line 460 "/home/ppibburr/q/src/parser/YardParser.rb"
                     var res = Ruby2Vala.RbType.array_of (Ruby2Vala.Parser.YardMeta.parse_type (inner));
+// @src-line 461 "/home/ppibburr/q/src/parser/YardParser.rb"
                       res.is_nullable = nullable;
+// @src-line 462 "/home/ppibburr/q/src/parser/YardParser.rb"
                     return res;
                 } else {
                     if ((base_name == "Hash")) {
+// @src-line 464 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var kv = new Gee.ArrayList<string>.wrap (inner.split (","));
+// @src-line 465 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var k_type = ((((int64) kv.size) > 0) ? Ruby2Vala.Parser.YardMeta.parse_type (kv.get ((int) (0))) : Ruby2Vala.RbType.@string ());
+// @src-line 466 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var v_type = ((((int64) kv.size) > 1) ? Ruby2Vala.Parser.YardMeta.parse_type (kv.get ((int) (1))) : Ruby2Vala.RbType.dyn ());
+// @src-line 467 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var res = Ruby2Vala.RbType.hash_of (k_type, v_type);
+// @src-line 468 "/home/ppibburr/q/src/parser/YardParser.rb"
                           res.is_nullable = nullable;
+// @src-line 469 "/home/ppibburr/q/src/parser/YardParser.rb"
                         return res;
                     } else {
+// @src-line 471 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var cls_name = base_name.replace ("::", ".");
+// @src-line 472 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var gparts = new Gee.ArrayList<string>.wrap (inner.split (","));
+// @src-line 474 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var _arr_9 = new Gee.ArrayList<string> ();
                         Gee.ArrayList<string> mapped = _arr_9;
+// @src-line 475 "/home/ppibburr/q/src/parser/YardParser.rb"
                         int64 g_idx = 0;
+// @src-line 476 "/home/ppibburr/q/src/parser/YardParser.rb"
                         while ((g_idx < ((int64) gparts.size))) {
+// @src-line 477 "/home/ppibburr/q/src/parser/YardParser.rb"
                             mapped.add (Ruby2Vala.Parser.YardMeta.parse_type (RubyRuntime.list_at (gparts, g_idx).strip ()).to_generic_arg ());
+// @src-line 478 "/home/ppibburr/q/src/parser/YardParser.rb"
                             g_idx += 1;
                         }
+// @src-line 480 "/home/ppibburr/q/src/parser/YardParser.rb"
                         var _jsb_10 = new GLib.StringBuilder ();
                         for (int _ji_11 = 0; _ji_11 < mapped.size; _ji_11++) { if (_ji_11 > 0) _jsb_10.append (", "); _jsb_10.append (mapped.get (_ji_11)); }
                         var res = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ((cls_name + "<" + _jsb_10.str + ">"))));
+// @src-line 481 "/home/ppibburr/q/src/parser/YardParser.rb"
                           res.is_nullable = nullable;
+// @src-line 482 "/home/ppibburr/q/src/parser/YardParser.rb"
                         return res;
                     }
                 }
             }
+// @src-line 486 "/home/ppibburr/q/src/parser/YardParser.rb"
             if (t.has_suffix ("[]")) {
+// @src-line 487 "/home/ppibburr/q/src/parser/YardParser.rb"
                 var inner = t.substring ((long) (0), (long) ((((int64) t.length) - 2))).strip ();
+// @src-line 488 "/home/ppibburr/q/src/parser/YardParser.rb"
                 var res = Ruby2Vala.RbType.vala_array_of (Ruby2Vala.Parser.YardMeta.parse_type (inner));
+// @src-line 489 "/home/ppibburr/q/src/parser/YardParser.rb"
                   res.is_nullable = nullable;
+// @src-line 490 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return res;
             }
+// @src-line 495 "/home/ppibburr/q/src/parser/YardParser.rb"
             Ruby2Vala.RbType result = Ruby2Vala.RbType.unknown ();
+// @src-line 496 "/home/ppibburr/q/src/parser/YardParser.rb"
             var _case_12 = t;
             if ((_case_12 == "CInt")) {
+// @src-line 498 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("int")), nullable);
             } else if ((_case_12 == "CUInt")) {
+// @src-line 500 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint")), nullable);
             } else if ((_case_12 == "Int8")) {
+// @src-line 502 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("int8")), nullable);
             } else if ((_case_12 == "Int16")) {
+// @src-line 504 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("int16")), nullable);
             } else if ((_case_12 == "Int32")) {
+// @src-line 506 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("int32")), nullable);
             } else if ((_case_12 == "UInt8")) {
+// @src-line 508 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint8")), nullable);
             } else if ((_case_12 == "UInt16")) {
+// @src-line 510 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint16")), nullable);
             } else if ((_case_12 == "UInt32")) {
+// @src-line 512 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint32")), nullable);
             } else if ((_case_12 == "UInt64")) {
+// @src-line 514 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint64")), nullable);
             } else if ((_case_12 == "Long")) {
+// @src-line 516 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("long")), nullable);
             } else if ((_case_12 == "ULong")) {
+// @src-line 518 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("ulong")), nullable);
             } else if ((_case_12 == "SizeT")) {
+// @src-line 520 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("size_t")), nullable);
             } else if ((_case_12 == "SSizeT")) {
+// @src-line 522 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("ssize_t")), nullable);
             } else if ((_case_12 == "Char")) {
+// @src-line 524 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("char")), nullable);
             } else if ((_case_12 == "UChar")) {
+// @src-line 526 "/home/ppibburr/q/src/parser/YardParser.rb"
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uchar")), nullable);
             } else if ((_case_12 == "Int64") || (_case_12 == "Integer") || (_case_12 == "Int")) {
+// @src-line 528 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = Ruby2Vala.RbType.@int64 ();
             } else if ((_case_12 == "int") || (_case_12 == "GInt")) {
+// @src-line 530 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = Ruby2Vala.RbType.int_t ();
             } else if ((_case_12 == "Float") || (_case_12 == "Double")) {
+// @src-line 532 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.FLOAT);
             } else if ((_case_12 == "Boolean") || (_case_12 == "Bool")) {
+// @src-line 535 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = Ruby2Vala.RbType.@bool ();
             } else if ((_case_12 == "String")) {
+// @src-line 537 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = Ruby2Vala.RbType.@string ();
             } else if ((_case_12 == "void") || (_case_12 == "Void")) {
+// @src-line 539 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.VOID);
             } else if ((_case_12 == "Dynamic") || (_case_12 == "Object")) {
+// @src-line 541 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = Ruby2Vala.RbType.dyn ();
             } else if ((_case_12 == "Array")) {
+// @src-line 543 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = Ruby2Vala.RbType.array_of (Ruby2Vala.RbType.dyn ());
             } else if ((_case_12 == "Hash")) {
+// @src-line 545 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = Ruby2Vala.RbType.hash_of (Ruby2Vala.RbType.@string (), Ruby2Vala.RbType.dyn ());
             } else {
+// @src-line 547 "/home/ppibburr/q/src/parser/YardParser.rb"
                 result = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) (t.replace ("::", "."))));
             }
+// @src-line 551 "/home/ppibburr/q/src/parser/YardParser.rb"
               result.is_nullable = nullable;
+// @src-line 552 "/home/ppibburr/q/src/parser/YardParser.rb"
             return result;
         }
 

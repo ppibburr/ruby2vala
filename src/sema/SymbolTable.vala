@@ -15,6 +15,9 @@ namespace Ruby2Vala.Sema {
     case "<=>": return "_op_cmp";
     case "-@":  return "_op_neg";
     case "+@":  return "_op_pos";
+    case "|":  return "_op_bitor";
+    case "&":  return "_op_bitand";
+    case "^": return "_op_bitxor";
     default:    return null;
     }
   }

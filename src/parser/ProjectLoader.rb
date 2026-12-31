@@ -172,9 +172,6 @@ class ProjectLoader < GLib::Object
 
       so_path = find_so_for_vapi(vapi_path)
       if so_path != nil
-        @root_program.packages << vapi_path if !@root_program.packages.contains(vapi_path)
-        @root_program.shared_libs << so_path if !@root_program.shared_libs.contains(so_path)
-
         deps_path = GLib::Path.build_filename(dir, "#{stem}.deps")
         if GLib::FileUtils.test(deps_path, GLib::FileTest::IS_REGULAR)
           begin
@@ -186,15 +183,20 @@ class ProjectLoader < GLib::Object
               dep = lines[l_idx].strip
               if dep.length > 0 && dep != "gee-0.8" && dep != "ruby_runtime" &&
                  !@root_program.packages.contains(dep)
-                @root_program.packages << dep
+                try_attach_precompiled_lib(dep)
+                @root_program.packages << dep if !@root_program.packages.contains(dep)
               end
               l_idx += 1
             end
           rescue GLib::Error => e
           end
         end
+
+        @root_program.packages << vapi_path if !@root_program.packages.contains(vapi_path)
+        @root_program.shared_libs << so_path if !@root_program.shared_libs.contains(so_path)
         return true
       end
+
     end
 
     return false

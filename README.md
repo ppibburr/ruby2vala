@@ -149,3 +149,14 @@ All stdlib modules are written in Ruby, compiled to native shared libraries (`li
 *   **Destructured Block Parameters**: Multi-target unpacking in block arguments (`each_pair { |(k, v)| ... }`, `each_with_index { |(item, i)| ... }`).
 *   **Hash Blockless `.each => Enumerator<Gee.Map.Entry<K, V>>`**: Extend blockless `.each` to `Gee.HashMap<K, V>` (`hash.each.with_index`, `hash.each.map`).
 *   **Runtime `RbValue.from_tuple(...)` Helper**: Move `[status, headers, body]` tuple unboxing out of `stdlib/rack.rb`'s inline `<<~VALA` block into a reusable `RubyRuntime` helper.
+
+## Current Capabilities & Architecture
+
+* **Self-Hosted Compiler Pipeline**: Core CLI orchestration (`src/main.rb`), YARD metadata extraction (`src/parser/YardParser.rb`), and project/dependency loading (`src/parser/ProjectLoader.rb`) are written in Ruby and compiled natively through `ruby2vala`.
+* **Rich Struct Lowering**: Supports symbol-only `Struct.new(:x, :y)`, keyword-default `Struct.new(host: "localhost", port: 8080)`, and class-header struct syntax (`class Point < { x: Integer, y: Integer }`) with positional, keyword, and mixed `[pos, kw: val]` initializers.
+* **Source-Mapped Multi-Error Diagnostics**: Maps `valac` and C compiler errors back to exact Ruby file paths and line numbers via `// @src-line` directives, displaying aligned `^~~~` caret pointers and multi-error summaries.
+* **Standard Library (`stdlib/`)**:
+  * **Core I/O & Filesystem**: `IO`, `File`, `Dir`, `StringIO`, and `Pathname` (`+` / `/` path joining, file/directory predicates, `mkpath`, `children`, `read`, `write`).
+  * **Data Structures & Utilities**: `Set<T>` (`add`, `<<`, `delete`, `include?`, `|`, `&`, `-`, `each`), `Time` (with overloaded arithmetic operators), `Base64`, `CSV`, and `URI` (`parse`, `encode_www_form_component`, `decode_www_form_component`).
+  * **Networking & Web**: `Socket`, `AServer`, `Rack`, `RackApp`, and `WEBrick`.
+  * **Terminal Styling**: `Ansi` (`AnsiString` cell styling and ANSI color utilities).

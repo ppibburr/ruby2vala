@@ -158,8 +158,13 @@ namespace Ruby2Vala.Codegen {
     private bool _suppress_line_directives = false;
 
     private void emit_source_line (Ir.Node? node) {
+      //if (!emit_line_directives || _suppress_line_directives || node == null || node.line <= 0) stderr.printf("NO_EMIT_SRC_LINE: %d (%s)\n", node.line, node.get_type().name());
       if (!emit_line_directives || _suppress_line_directives || node == null || node.line <= 0) return;
+
       var file = node.source_file ?? current_program_file;
+            //if (file == null || file.length == 0 || file == "<eval>") {
+        //      stderr.printf("NO_EMIT_SRC_LINE: %d\n", node.line);
+            //} else { stderr.printf("EMIT_SRC_LINE: %d\n", node.line);}
       if (file == null || file.length == 0 || file == "<eval>") return;
       if (node.line == _last_emitted_line && file == _last_emitted_file) return;
       _last_emitted_line = node.line;
@@ -1227,6 +1232,10 @@ current_class = null;
     internal void emit_method (Ir.MethodDecl m, bool is_static_context, bool is_interface = false) {
       emit_source_line(m);
       if (m.is_external || m.is_delegate) return;
+      var prev_prog_file = current_program_file;
+      if (m.source_file != null && m.source_file.length > 0) {
+        current_program_file = m.source_file;
+      }
 
       var prev_method = current_method;
       current_method = m;
@@ -2718,6 +2727,7 @@ current_class = null;
       if (expr is Ir.ArrayExpr) {
         var arr = (Ir.ArrayExpr)expr;
         var vtype = arr.inferred_type.to_vala_type();
+        if (vtype.has_suffix("?")) vtype = vtype.substring(0, vtype.length - 1);
         var tmp = @"_arr_$(temp_counter++)";
         emit_pre_stmt(@"var $tmp = new $vtype ();");
 

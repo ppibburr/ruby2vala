@@ -30,12 +30,19 @@ namespace RubyRuntime {
 
 // @src-line 39 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public OptionSpec (string? short_flag, string? long_flag, bool takes_arg, bool optional_arg, string summary, string desc, OptionCallback? callback) {
+// @src-line 40 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this.short_flag = short_flag;
+// @src-line 41 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this.long_flag = long_flag;
+// @src-line 42 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this.takes_arg = takes_arg;
+// @src-line 43 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this.optional_arg = optional_arg;
+// @src-line 44 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this.summary = summary;
+// @src-line 45 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this.desc = desc;
+// @src-line 46 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this.callback = callback;
         }
 
@@ -56,15 +63,22 @@ namespace RubyRuntime {
 
 // @src-line 56 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public OptionParser (OptionBuilder? block = null) throws GLib.Error {
+// @src-line 57 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this.banner = ("Usage: " + (RubyRuntime._program_ ?? "nil") + " [options]");
+// @src-line 59 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var _arr_0 = new Gee.ArrayList<OptionSpec> ();
             this._specs = _arr_0;
+// @src-line 61 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var _arr_1 = new Gee.ArrayList<string> ();
             this._separators = _arr_1;
+// @src-line 63 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             on (new Gee.ArrayList<string>.wrap ({ "-h", "--help", "Show this help message" }), (_v) => {
+// @src-line 64 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 stdout.printf ("%s\n", to_s ());
+// @src-line 65 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 Process.exit (0);
             });
+// @src-line 68 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             if ((block != null)) {
                 if (block == null) { throw new RubyError.RUNTIME ("no block given (yield)"); }
                 block (this);
@@ -74,19 +88,27 @@ namespace RubyRuntime {
 
 // @src-line 73 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual void separator (string text) {
+// @src-line 74 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this._separators.add (text);
         }
 
 
 // @src-line 86 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual OptionParser on (Gee.ArrayList<string> args, OptionCallback? block = null) {
+// @src-line 89 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             string? short_f = null;
+// @src-line 91 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             string? long_f = null;
+// @src-line 92 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var takes_arg = false;
+// @src-line 93 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var optional_arg = false;
+// @src-line 94 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var desc = "";
+// @src-line 96 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var _arr_2 = new Gee.ArrayList<string> ();
             Gee.ArrayList<string> labels = _arr_2;
+// @src-line 98 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     foreach (var raw in args) {
                     var part = raw.strip ();
                 if (part.has_prefix ("--")) {
@@ -126,19 +148,24 @@ namespace RubyRuntime {
                 }
             }
             ;
+// @src-line 133 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var _jsb_3 = new GLib.StringBuilder ();
             for (int _ji_4 = 0; _ji_4 < labels.size; _ji_4++) { if (_ji_4 > 0) _jsb_3.append (", "); _jsb_3.append (labels.get (_ji_4)); }
             var summary = _jsb_3.str;
+// @src-line 134 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             this._specs.add (new RubyRuntime.OptionSpec (short_f, long_f, takes_arg, optional_arg, summary, desc, block));
+// @src-line 135 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             return this;
         }
 
 
 // @src-line 139 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual string to_s () {
+// @src-line 141 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var _arr_5 = new Gee.ArrayList<string> ();
             _arr_5.add (this.banner);
             Gee.ArrayList<string> lines = _arr_5;
+// @src-line 142 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         foreach (var spec in this._specs) {
                         var padded = spec.summary;
                     while ((((int64) padded.length) < 28)) {
@@ -147,6 +174,7 @@ namespace RubyRuntime {
                 lines.add (("    " + padded + " " + spec.desc));
             }
             ;
+// @src-line 149 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var _jsb_6 = new GLib.StringBuilder ();
             for (int _ji_7 = 0; _ji_7 < lines.size; _ji_7++) { if (_ji_7 > 0) _jsb_6.append ("\n"); _jsb_6.append (lines.get (_ji_7)); }
             return _jsb_6.str;
@@ -155,162 +183,232 @@ namespace RubyRuntime {
 
 // @src-line 156 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual Gee.ArrayList<string> parse (Gee.ArrayList<string> argv) throws GLib.Error {
+// @src-line 158 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var _arr_8 = new Gee.ArrayList<string> ();
             Gee.ArrayList<string> rest = _arr_8;
+// @src-line 159 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             int64 i = 0;
+// @src-line 160 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var stop_parsing = false;
+// @src-line 162 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             while ((i < ((int64) argv.size))) {
+// @src-line 163 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 var arg = RubyRuntime.list_at (argv, i);
+// @src-line 165 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 if (stop_parsing) {
+// @src-line 166 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     rest.add (arg);
+// @src-line 167 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     i += 1;
+// @src-line 168 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     continue;
                 }
+// @src-line 171 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 if ((arg == "--")) {
+// @src-line 172 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     stop_parsing = true;
+// @src-line 173 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     i += 1;
+// @src-line 174 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     continue;
                 }
+// @src-line 177 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 if ((arg.has_prefix ("--") && (((int64) arg.length) > 2))) {
+// @src-line 179 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     string flag_name = arg;
+// @src-line 181 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     string? inline_val = null;
+// @src-line 182 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     int64? eq_idx = RubyRuntime.string_index (arg, "=");
+// @src-line 183 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     if ((eq_idx != null)) {
+// @src-line 184 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         flag_name = RubyRuntime.string_slice (arg, 0, eq_idx, true);
+// @src-line 185 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         inline_val = RubyRuntime.string_slice (arg, (eq_idx + 1), -1, false);
                     }
+// @src-line 188 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     var spec = find_long (flag_name);
+// @src-line 189 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     if ((spec == null)) {
+// @src-line 190 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         throw new RubyError.RUNTIME (("invalid option: " + flag_name));
                     }
+// @src-line 193 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     if (spec.takes_arg) {
+// @src-line 194 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         if ((inline_val != null)) {
+// @src-line 195 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                             if ((spec.callback != null)) {
                                 spec.callback (inline_val);
                             }
                         } else {
                             if ((((i + 1) < ((int64) argv.size)) && (!(RubyRuntime.list_at (argv, (i + 1)).has_prefix ("-"))))) {
+// @src-line 197 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                 i += 1;
+// @src-line 198 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                 if ((spec.callback != null)) {
                                     spec.callback (RubyRuntime.list_at (argv, i));
                                 }
                             } else {
                                 if (spec.optional_arg) {
+// @src-line 200 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                     if ((spec.callback != null)) {
                                         spec.callback ("");
                                     }
                                 } else {
+// @src-line 202 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                     throw new RubyError.RUNTIME (("missing argument: " + flag_name));
                                 }
                             }
                         }
                     } else {
+// @src-line 205 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         if ((spec.callback != null)) {
                             spec.callback ("true");
                         }
                     }
+// @src-line 207 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     i += 1;
                 } else {
                     if ((arg.has_prefix ("-") && (((int64) arg.length) >= 2))) {
+// @src-line 211 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         int64 pos = 1;
+// @src-line 212 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         while ((pos < ((int64) arg.length))) {
+// @src-line 213 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                             var ch = RubyRuntime.string_slice (arg, pos, pos, false);
+// @src-line 214 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                             var flag_name = ("-" + ch);
+// @src-line 215 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                             var spec = find_short (flag_name);
+// @src-line 216 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                             if ((spec == null)) {
+// @src-line 217 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                 throw new RubyError.RUNTIME (("invalid option: " + flag_name));
                             }
+// @src-line 220 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                             if (spec.takes_arg) {
+// @src-line 221 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                 if (((pos + 1) < ((int64) arg.length))) {
+// @src-line 222 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                     var val = RubyRuntime.string_slice (arg, (pos + 1), -1, false);
+// @src-line 223 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                     if ((spec.callback != null)) {
                                         spec.callback (val);
                                     }
+// @src-line 224 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                     pos = ((int64) arg.length);
                                 } else {
                                     if ((((i + 1) < ((int64) argv.size)) && (!(RubyRuntime.list_at (argv, (i + 1)).has_prefix ("-"))))) {
+// @src-line 226 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                         i += 1;
+// @src-line 227 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                         if ((spec.callback != null)) {
                                             spec.callback (RubyRuntime.list_at (argv, i));
                                         }
+// @src-line 228 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                         pos = ((int64) arg.length);
                                     } else {
                                         if (spec.optional_arg) {
+// @src-line 230 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                             if ((spec.callback != null)) {
                                                 spec.callback ("");
                                             }
+// @src-line 231 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                             pos = ((int64) arg.length);
                                         } else {
+// @src-line 233 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                             throw new RubyError.RUNTIME (("missing argument: " + flag_name));
                                         }
                                     }
                                 }
                             } else {
+// @src-line 236 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                 if ((spec.callback != null)) {
                                     spec.callback ("true");
                                 }
+// @src-line 237 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                                 pos += 1;
                             }
                         }
+// @src-line 240 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         i += 1;
                     } else {
+// @src-line 242 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         rest.add (arg);
+// @src-line 243 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                         i += 1;
                     }
                 }
             }
+// @src-line 247 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             return rest;
         }
 
 
 // @src-line 254 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual Gee.ArrayList<string> parse_bang (Gee.ArrayList<string>? argv = null) throws GLib.Error {
+// @src-line 256 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var _arr_9 = new Gee.ArrayList<string> ();
             Gee.ArrayList<string> input = _arr_9;
+// @src-line 257 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             if ((argv != null)) {
+// @src-line 258 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     foreach (var a in argv) {
                     input.add (a);
                 }
                 ;
             } else {
+// @src-line 260 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     foreach (var a in RubyRuntime._argv_) {
                     input.add (a);
                 }
                 ;
             }
+// @src-line 263 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             var rest = parse (input);
+// @src-line 265 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             if ((argv != null)) {
+// @src-line 266 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 argv.clear ();
+// @src-line 267 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     foreach (var r in rest) {
                     argv.add (r);
                 }
                 ;
             }
+// @src-line 269 "/home/ppibburr/q/src/runtime/OptionParser.rb"
               RubyRuntime._argv_ = RubyRuntime.to_strv (((Gee.List<string>) (rest)));
+// @src-line 270 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             return rest;
         }
 
 
 // @src-line 276 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual OptionSpec? find_long (string name) {
+// @src-line 277 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 foreach (var s in this._specs) {
                 if ((s.long_flag == name)) {
                     return s;
                 }
             }
             ;
+// @src-line 280 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             return null;
         }
 
 
 // @src-line 286 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual OptionSpec? find_short (string name) {
+// @src-line 287 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                 foreach (var s in this._specs) {
                 if ((s.short_flag == name)) {
                     return s;
                 }
             }
             ;
+// @src-line 290 "/home/ppibburr/q/src/runtime/OptionParser.rb"
             return null;
         }
 

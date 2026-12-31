@@ -15,6 +15,7 @@ namespace Ruby2Vala.Codegen {
 
         public static string to_rbs_type (RbType? t) {
       if (t == null) return "untyped";
+      
       string base_str;
       switch (t.kind) {
       case TypeKind.VOID:

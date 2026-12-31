@@ -3396,7 +3396,7 @@ namespace Ruby2Vala.Sema {
       string name = raw_name;
       int lt = name.index_of ("<");
       if (lt > 0) {
-        name = name.substring (0, lt);
+        name = name.substring (0, lt).strip();
       }
       if (symtab.classes.has_key (name)) return symtab.classes[name];
 

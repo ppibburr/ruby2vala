@@ -5,6 +5,8 @@ namespace Ruby2Vala.Sema {
       if (t == "untyped") return RbType.dyn();
       if (t == "Symbol") return RbType.string();
       if (t == "Regexp") return new RbType(TypeKind.REGEX);
+            if (t == "bool" || t == "Boolean") return RbType.bool();
+
       // Normalize RBS `Array[T]` / `Hash[K, V]` -> `Array<T>` / `Hash<K, V>` for YardMeta.parse_type
       var normalized = t.replace("[", "<").replace("]", ">");
       return Ruby2Vala.Parser.YardMeta.parse_type(normalized);

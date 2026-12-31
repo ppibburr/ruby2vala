@@ -117,7 +117,7 @@ end
 
 desc "Build core and explicit stdlib shared libraries"
 task :stdlib => [:build] do
-  %w[stdlib/io.rb stdlib/file.rb stdlib/dir.rb stdlib/time.rb stdlib/stringio.rb stdlib/base64.rb stdlib/csv.rb stdlib/socket.rb stdlib/aserver.rb stdlib/rack.rb stdlib/rack_app.rb stdlib/webrick.rb stdlib/ansi.rb].each do |lib_rb|
+  %w[stdlib/io.rb stdlib/file.rb stdlib/dir.rb stdlib/set.rb stdlib/pathname.rb stdlib/uri.rb stdlib/time.rb stdlib/stringio.rb stdlib/base64.rb stdlib/csv.rb stdlib/socket.rb stdlib/aserver.rb stdlib/rack.rb stdlib/rack_app.rb stdlib/webrick.rb stdlib/ansi.rb].each do |lib_rb|
 
     backup lib_rb
     build_stdlib_lib(lib_rb)

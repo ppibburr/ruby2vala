@@ -14,15 +14,23 @@ namespace Ruby2Vala.Parser {
 
 // @src-line 12 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public ProjectLoader (Gee.ArrayList<string>? extra_include_dirs = null) {
+// @src-line 14 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._visited_files = new Gee.HashSet<string> ();
+// @src-line 16 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var _arr_0 = new Gee.ArrayList<string> ();
             this._search_paths = _arr_0;
+// @src-line 18 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._root_program = new Ruby2Vala.Ir.Program ();
+// @src-line 19 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this.load_core = true;
+// @src-line 21 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if ((extra_include_dirs != null)) {
+// @src-line 22 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 this._search_paths.add_all (extra_include_dirs);
             }
+// @src-line 25 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (GLib.FileUtils.test ("stdlib", GLib.FileTest.IS_DIR)) {
+// @src-line 26 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 this._search_paths.add (GLib.Path.build_filename (GLib.Environment.get_current_dir (), "stdlib"));
             }
         }
@@ -30,60 +38,100 @@ namespace Ruby2Vala.Parser {
 
 // @src-line 33 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual Ruby2Vala.Ir.Program load_project (string entry_file_path) throws GLib.Error {
+// @src-line 34 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._visited_files.clear ();
+// @src-line 36 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._root_program = new Ruby2Vala.Ir.Program ();
+// @src-line 37 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
               this._root_program.is_entry_file = true;
+// @src-line 38 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var abs_entry = resolve_canonical_path (entry_file_path, GLib.Environment.get_current_dir ());
+// @src-line 39 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
               this._root_program.file_path = abs_entry;
+// @src-line 42 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (this.load_core) {
+// @src-line 43 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 try_attach_precompiled_lib ("io");
+// @src-line 44 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 try_attach_precompiled_lib ("file");
+// @src-line 45 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 try_attach_precompiled_lib ("dir");
             }
+// @src-line 49 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             abs_entry = resolve_canonical_path (entry_file_path, GLib.Environment.get_current_dir ());
+// @src-line 50 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             load_file_recursive (abs_entry, true);
+// @src-line 51 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             return this._root_program;
         }
 
 
 // @src-line 58 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual void load_file_recursive (string abs_path, bool is_entry) throws GLib.Error {
+// @src-line 59 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (this._visited_files.contains (abs_path)) {
                 return;
             }
+// @src-line 60 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._root_program.loaded_files.add (abs_path);
+// @src-line 61 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._visited_files.add (abs_path);
+// @src-line 63 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var ruby_source = "";
+// @src-line 64 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             int64 _out_1;
             GLib.FileUtils.get_contents (abs_path, out ruby_source, out _out_1);
+// @src-line 66 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var loader = new PrismLoader ();
+// @src-line 68 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             Ruby2Vala.Ir.Program file_prog = loader.parse_source (ruby_source, abs_path);
+// @src-line 69 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var file_dir = GLib.Path.get_dirname (abs_path);
+// @src-line 72 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             int64 r_idx = 0;
+// @src-line 73 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             while ((r_idx < ((int64) file_prog.requires.size))) {
+// @src-line 74 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var req = RubyRuntime.list_at (file_prog.requires, r_idx);
+// @src-line 75 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 r_idx += 1;
+// @src-line 76 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 if (try_attach_precompiled_lib (req)) {
                     continue;
                 }
+// @src-line 78 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var dep_path = find_required_file (req, file_dir);
+// @src-line 79 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 if ((dep_path == null)) {
+// @src-line 80 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                     throw new RubyError.RUNTIME (("Cannot find required Ruby file '" + req + "' (required from " + abs_path + ")"));
                 }
+// @src-line 82 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 load_file_recursive (((string) (dep_path)), false);
             }
+// @src-line 86 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             int64 p_idx = 0;
+// @src-line 87 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             while ((p_idx < ((int64) file_prog.packages.size))) {
+// @src-line 88 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var pkg = RubyRuntime.list_at (file_prog.packages, p_idx);
+// @src-line 89 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 if ((!(this._root_program.packages.contains (pkg)))) {
+// @src-line 90 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                     this._root_program.packages.add (pkg);
                 }
+// @src-line 92 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 p_idx += 1;
             }
+// @src-line 96 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._root_program.top_level_inline_vala.add_all (file_prog.top_level_inline_vala);
+// @src-line 97 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._root_program.classes.add_all (file_prog.classes);
+// @src-line 98 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             this._root_program.top_level_methods.add_all (file_prog.top_level_methods);
+// @src-line 101 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (is_entry) {
+// @src-line 102 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 this._root_program.main_stmts.add_all (file_prog.main_stmts);
             }
         }
@@ -91,97 +139,151 @@ namespace Ruby2Vala.Parser {
 
 // @src-line 109 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual string? find_required_file (string req, string current_dir) {
+// @src-line 110 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var candidate_name = (req.has_suffix (".rb") ? req : (req + ".rb"));
+// @src-line 112 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var local_path = GLib.Path.build_filename (current_dir, candidate_name);
+// @src-line 113 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (GLib.FileUtils.test (local_path, GLib.FileTest.IS_REGULAR)) {
+// @src-line 114 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 return ((string?) (resolve_canonical_path (local_path, current_dir)));
             }
+// @src-line 117 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             int64 s_idx = 0;
+// @src-line 118 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             while ((s_idx < ((int64) this._search_paths.size))) {
+// @src-line 119 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var dir = RubyRuntime.list_at (this._search_paths, s_idx);
+// @src-line 120 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var inc_path = GLib.Path.build_filename (dir, candidate_name);
+// @src-line 121 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 if (GLib.FileUtils.test (inc_path, GLib.FileTest.IS_REGULAR)) {
+// @src-line 122 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                     return resolve_canonical_path (inc_path, dir);
                 }
+// @src-line 124 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 s_idx += 1;
             }
+// @src-line 127 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             return null;
         }
 
 
 // @src-line 132 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual string? find_so_for_vapi (string vapi_path) {
+// @src-line 133 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var dir = GLib.Path.get_dirname (vapi_path);
+// @src-line 134 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var base_name = GLib.Path.get_basename (vapi_path);
+// @src-line 135 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var stem = (base_name.has_suffix (".vapi") ? base_name.substring ((long) (0), (long) ((((int64) base_name.length) - 5))) : base_name);
+// @src-line 137 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var plain_so = GLib.Path.build_filename (dir, (stem + ".so"));
+// @src-line 138 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (GLib.FileUtils.test (plain_so, GLib.FileTest.IS_REGULAR)) {
+// @src-line 139 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 return ((string?) (plain_so));
             }
+// @src-line 142 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var lib_so = GLib.Path.build_filename (dir, ("lib" + stem + ".so"));
+// @src-line 143 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (GLib.FileUtils.test (lib_so, GLib.FileTest.IS_REGULAR)) {
+// @src-line 144 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 return ((string?) (lib_so));
             }
+// @src-line 147 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             return null;
         }
 
 
 // @src-line 153 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual string resolve_canonical_path (string path, string base_dir) {
+// @src-line 154 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (GLib.Path.is_absolute (path)) {
                 return path;
             }
+// @src-line 155 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             return GLib.Path.build_filename (base_dir, path);
         }
 
 
 // @src-line 160 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual bool try_attach_precompiled_lib (string name) {
+// @src-line 161 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             var stem = (name.has_suffix (".rb") ? name.substring ((long) (0), (long) ((((int64) name.length) - 3))) : name);
+// @src-line 163 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             if (((stem == "json") || (stem == "optparse"))) {
                 return true;
             }
+// @src-line 165 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             int64 s_idx = 0;
+// @src-line 166 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             while ((s_idx < ((int64) this._search_paths.size))) {
+// @src-line 167 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var dir = RubyRuntime.list_at (this._search_paths, s_idx);
+// @src-line 168 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 s_idx += 1;
+// @src-line 170 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var vapi_path = GLib.Path.build_filename (dir, (stem + ".vapi"));
+// @src-line 171 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 if ((!(GLib.FileUtils.test (vapi_path, GLib.FileTest.IS_REGULAR)))) {
                     continue;
                 }
+// @src-line 173 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var so_path = find_so_for_vapi (vapi_path);
+// @src-line 174 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 if ((so_path != null)) {
-                    if ((!(this._root_program.packages.contains (vapi_path)))) {
-                        this._root_program.packages.add (vapi_path);
-                    }
-                    if ((!(this._root_program.shared_libs.contains (so_path)))) {
-                        this._root_program.shared_libs.add (so_path);
-                    }
+// @src-line 175 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                     var deps_path = GLib.Path.build_filename (dir, (stem + ".deps"));
+// @src-line 176 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                     if (GLib.FileUtils.test (deps_path, GLib.FileTest.IS_REGULAR)) {
+// @src-line 177 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                         string deps_content = null;
                         Gee.ArrayList<string> lines = null;
                         int64 l_idx = 0;
                         string dep = null;
                         try {
+// @src-line 178 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                             deps_content = "";
+// @src-line 179 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                             int64 _out_2;
                             GLib.FileUtils.get_contents (deps_path, out deps_content, out _out_2);
+// @src-line 180 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                             lines = new Gee.ArrayList<string>.wrap (deps_content.split ("\n"));
+// @src-line 181 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                             l_idx = 0;
+// @src-line 182 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                             while ((l_idx < ((int64) lines.size))) {
+// @src-line 183 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                                 dep = RubyRuntime.list_at (lines, l_idx).strip ();
+// @src-line 184 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                                 if (((((((int64) dep.length) > 0) && (dep != "gee-0.8")) && (dep != "ruby_runtime")) && (!(this._root_program.packages.contains (dep))))) {
-                                    this._root_program.packages.add (dep);
+// @src-line 186 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
+                                    try_attach_precompiled_lib (dep);
+// @src-line 187 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
+                                    if ((!(this._root_program.packages.contains (dep)))) {
+                                        this._root_program.packages.add (dep);
+                                    }
                                 }
+// @src-line 189 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                                 l_idx += 1;
                             }
                         } catch (GLib.Error e) {
                         }
                     }
+// @src-line 195 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
+                    if ((!(this._root_program.packages.contains (vapi_path)))) {
+                        this._root_program.packages.add (vapi_path);
+                    }
+// @src-line 196 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
+                    if ((!(this._root_program.shared_libs.contains (so_path)))) {
+                        this._root_program.shared_libs.add (so_path);
+                    }
+// @src-line 197 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                     return true;
                 }
             }
+// @src-line 202 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
             return false;
         }
 

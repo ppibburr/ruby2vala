@@ -8,13 +8,19 @@ namespace Ruby2Vala.Sema {
     public class ExceptionCallInferer : CallInferer {
 // @src-line 7 "/home/ppibburr/q/src/sema/core_inferers/exceptions.rb"
         public ExceptionCallInferer () {
+// @src-line 8 "/home/ppibburr/q/src/sema/core_inferers/exceptions.rb"
               this.description = ((string?) ("Exception call inferer"));
+// @src-line 10 "/home/ppibburr/q/src/sema/core_inferers/exceptions.rb"
             this.infer.connect ((_sender_0, ref ctx) => {
+// @src-line 11 "/home/ppibburr/q/src/sema/core_inferers/exceptions.rb"
                 if (ctx.is_stopped) {
                     return;
                 }
+// @src-line 13 "/home/ppibburr/q/src/sema/core_inferers/exceptions.rb"
                 if ((((((ctx.recv_type != null) && (ctx.recv_type.kind == TypeKind.CLASS)) && (ctx.recv_type.class_name == "GLib.Error")) && (ctx.call.method_name == "message")) && (((int64) ctx.call.args.size) == 0))) {
+// @src-line 17 "/home/ppibburr/q/src/sema/core_inferers/exceptions.rb"
                     ctx.stop (RbType.@string ());
+// @src-line 19 "/home/ppibburr/q/src/sema/core_inferers/exceptions.rb"
                     return;
                 }
             });

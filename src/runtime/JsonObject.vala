@@ -9,8 +9,11 @@ namespace RubyRuntime {
 
 // @src-line 6 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public JsonObject (Json.Node? node = null) {
+// @src-line 8 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             this.__node = null;
+// @src-line 9 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((node != null)) {
+// @src-line 10 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 this.__node = node.copy ();
             }
         }
@@ -18,96 +21,146 @@ namespace RubyRuntime {
 
 // @src-line 16 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public static JsonObject parse (string json_str) throws GLib.Error {
+// @src-line 17 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             var parser = new Json.Parser ();
+// @src-line 18 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             parser.load_from_data (json_str, -1);
+// @src-line 19 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return new RubyRuntime.JsonObject (parser.get_root ());
         }
 
 
 // @src-line 24 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public new JsonObject? @get (RubyRuntime.RbValue key) {
+// @src-line 25 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((this.__node == null)) {
                 return null;
             }
+// @src-line 27 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((key.is_string () && (this.__node.get_node_type () == Json.NodeType.OBJECT))) {
+// @src-line 28 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 var obj = this.__node.get_object ();
+// @src-line 29 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 var k = key.to_s ();
+// @src-line 30 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 if (obj.has_member (k)) {
                     return ((JsonObject?) (new RubyRuntime.JsonObject (obj.get_member (k))));
                 }
+// @src-line 31 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 return null;
             }
+// @src-line 34 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((key.is_int () && (this.__node.get_node_type () == Json.NodeType.ARRAY))) {
+// @src-line 35 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 var arr = this.__node.get_array ();
+// @src-line 36 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 int64 idx = key.to_i ();
+// @src-line 37 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 int64 len = ((int64) arr.get_length ());
+// @src-line 38 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 if ((idx < 0)) {
                     idx = (len + idx);
                 }
+// @src-line 39 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 if (((idx >= 0) && (idx < len))) {
+// @src-line 40 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     var uidx = ((uint) idx);
+// @src-line 41 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     return ((JsonObject?) (new RubyRuntime.JsonObject (((Json.Node?) (arr.get_element (uidx))))));
                 }
+// @src-line 43 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 return null;
             }
+// @src-line 46 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return null;
         }
 
 
 // @src-line 51 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public new void @set (RubyRuntime.RbValue key, RubyRuntime.RbValue val) {
+// @src-line 52 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((this.__node == null)) {
+// @src-line 53 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 if (key.is_int ()) {
+// @src-line 54 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     this.__node = new Json.Node (Json.NodeType.ARRAY);
+// @src-line 55 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     this.__node.set_array (new Json.Array ());
                 } else {
+// @src-line 57 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     this.__node = new Json.Node (Json.NodeType.OBJECT);
+// @src-line 58 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     this.__node.set_object (((Json.Object?) (new Json.Object ())));
                 }
             }
+// @src-line 63 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             Json.Node vnode = new Json.Node (Json.NodeType.VALUE);
+// @src-line 64 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (val.is_nil ()) {
+// @src-line 65 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 vnode = new Json.Node (Json.NodeType.NULL);
             } else {
                 if (val.is_int ()) {
+// @src-line 67 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     vnode.set_int (val.to_i ());
                 } else {
                     if (val.is_float ()) {
+// @src-line 69 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                         vnode.set_double (val.to_f ());
                     } else {
                         if (val.is_bool ()) {
+// @src-line 71 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                             vnode.set_boolean (val.to_b ());
                         } else {
+// @src-line 73 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                             vnode.set_string (val.to_s ());
                         }
                     }
                 }
             }
+// @src-line 76 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((key.is_string () && (this.__node.get_node_type () == Json.NodeType.OBJECT))) {
+// @src-line 77 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 this.__node.get_object ().set_member (key.to_s (), vnode);
             } else {
                 if ((key.is_int () && (this.__node.get_node_type () == Json.NodeType.ARRAY))) {
+// @src-line 79 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     var arr = this.__node.get_array ();
+// @src-line 80 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     int64 idx = key.to_i ();
+// @src-line 81 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     int64 len = ((int64) arr.get_length ());
+// @src-line 82 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     if ((idx >= len)) {
+// @src-line 83 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                         while ((((int64) arr.get_length ()) < idx)) {
+// @src-line 84 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                             arr.add_null_element ();
                         }
+// @src-line 86 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                         arr.add_element (vnode);
                     } else {
                         if ((idx >= 0)) {
+// @src-line 88 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                             var new_arr = new Json.Array ();
+// @src-line 89 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                             int64 i = 0;
+// @src-line 90 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                             while ((i < len)) {
+// @src-line 91 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                                 if ((i == idx)) {
+// @src-line 92 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                                     new_arr.add_element (vnode);
                                 } else {
+// @src-line 94 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                                     var ui = ((uint) i);
+// @src-line 95 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                                     new_arr.add_element (arr.get_element (ui).copy ());
                                 }
+// @src-line 97 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                                 i += 1;
                             }
+// @src-line 99 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                             this.__node.set_array (new_arr);
                         }
                     }
@@ -118,165 +171,216 @@ namespace RubyRuntime {
 
 // @src-line 105 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool is_nil () {
+// @src-line 106 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return ((this.__node == null) || (this.__node.get_node_type () == Json.NodeType.NULL));
         }
 
 
 // @src-line 110 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool is_object () {
+// @src-line 111 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return ((this.__node != null) && (this.__node.get_node_type () == Json.NodeType.OBJECT));
         }
 
 
 // @src-line 115 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool is_array () {
+// @src-line 116 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return ((this.__node != null) && (this.__node.get_node_type () == Json.NodeType.ARRAY));
         }
 
 
 // @src-line 121 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool has_key (string key) {
+// @src-line 122 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return (is_object () && this.__node.get_object ().has_member (key));
         }
 
 
 // @src-line 126 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual Gee.ArrayList<string> keys () {
+// @src-line 128 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             var _arr_0 = new Gee.ArrayList<string> ();
             Gee.ArrayList<string> list = _arr_0;
+// @src-line 129 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (is_object ()) {
+// @src-line 130 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 this.__node.get_object ().foreach_member ((_obj, k, _node) => {
+// @src-line 131 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     list.add (k);
                 });
             }
+// @src-line 134 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return list;
         }
 
 
 // @src-line 138 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual int64 length () {
+// @src-line 139 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (is_array ()) {
                 return ((int64) this.__node.get_array ().get_length ());
             }
+// @src-line 140 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (is_object ()) {
                 return ((int64) this.__node.get_object ().get_size ());
             }
+// @src-line 141 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return 0;
         }
 
 
 // @src-line 145 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual int64 size () {
+// @src-line 146 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return length ();
         }
 
 
 // @src-line 150 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual Gee.ArrayList<JsonObject> to_a () {
+// @src-line 152 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             var _arr_1 = new Gee.ArrayList<JsonObject> ();
             Gee.ArrayList<JsonObject> list = _arr_1;
+// @src-line 153 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (is_array ()) {
+// @src-line 154 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 var arr = this.__node.get_array ();
+// @src-line 155 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 int64 i = 0;
+// @src-line 156 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 int64 len = ((int64) arr.get_length ());
+// @src-line 157 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 while ((i < len)) {
+// @src-line 158 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     var ui = ((uint) i);
+// @src-line 159 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     list.add (new RubyRuntime.JsonObject (((Json.Node?) (arr.get_element (ui)))));
+// @src-line 160 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                     i += 1;
                 }
             }
+// @src-line 163 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return list;
         }
 
 
 // @src-line 167 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual int64 to_i () {
+// @src-line 168 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (((this.__node == null) || (this.__node.get_node_type () != Json.NodeType.VALUE))) {
                 return 0;
             }
+// @src-line 169 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             var vt = this.__node.get_value_type ();
+// @src-line 170 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((vt == typeof (int64))) {
                 return this.__node.get_int ();
             }
+// @src-line 171 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((vt == typeof (double))) {
                 return ((int64) this.__node.get_double ());
             }
+// @src-line 172 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((vt == typeof (string))) {
                 return int64.parse (this.__node.get_string ());
             }
+// @src-line 173 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((vt == typeof (bool))) {
                 return (this.__node.get_boolean () ? 1 : 0);
             }
+// @src-line 174 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return 0;
         }
 
 
 // @src-line 178 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual double to_f () {
+// @src-line 179 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (((this.__node == null) || (this.__node.get_node_type () != Json.NodeType.VALUE))) {
                 return 0.0;
             }
+// @src-line 180 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             var vt = this.__node.get_value_type ();
+// @src-line 181 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((vt == typeof (double))) {
                 return this.__node.get_double ();
             }
+// @src-line 182 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((vt == typeof (int64))) {
                 return ((double) this.__node.get_int ());
             }
+// @src-line 183 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((vt == typeof (string))) {
                 return double.parse (this.__node.get_string ());
             }
+// @src-line 184 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return 0.0;
         }
 
 
 // @src-line 189 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool to_b () {
+// @src-line 190 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (is_nil ()) {
                 return false;
             }
+// @src-line 191 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (((this.__node.get_node_type () == Json.NodeType.VALUE) && (this.__node.get_value_type () == typeof (bool)))) {
+// @src-line 192 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 return this.__node.get_boolean ();
             }
+// @src-line 194 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return true;
         }
 
 
 // @src-line 198 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual string to_s () {
+// @src-line 199 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if (is_nil ()) {
                 return "nil";
             }
+// @src-line 200 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((this.__node.get_node_type () == Json.NodeType.VALUE)) {
+// @src-line 201 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 var vt = this.__node.get_value_type ();
+// @src-line 202 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 if ((vt == typeof (string))) {
                     return ((string) (this.__node.get_string ()));
                 }
+// @src-line 203 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 if ((vt == typeof (int64))) {
                     return this.__node.get_int ().to_string ();
                 }
+// @src-line 204 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 if ((vt == typeof (double))) {
                     return this.__node.get_double ().to_string ();
                 }
+// @src-line 205 "/home/ppibburr/q/src/runtime/JsonObject.rb"
                 if ((vt == typeof (bool))) {
                     return this.__node.get_boolean ().to_string ();
                 }
             }
+// @src-line 207 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return Json.to_string (((Json.Node) (this.__node)), false);
         }
 
 
 // @src-line 210 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual string to_string () {
+// @src-line 211 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return to_s ();
         }
 
 
 // @src-line 216 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual string to_json (bool pretty = false) {
+// @src-line 217 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             if ((this.__node == null)) {
                 return "null";
             }
+// @src-line 218 "/home/ppibburr/q/src/runtime/JsonObject.rb"
             return Json.to_string (((Json.Node) (this.__node)), pretty);
         }
 

@@ -3,25 +3,71 @@ using Gee;
 using RubyRuntime;
 
 
+public class R2VDiagnostic {
+    protected string? _file;
+    public string? file { get { return this._file; } set { this._file = value; } }
+    protected int64 _line;
+    public int64 line { get { return this._line; } set { this._line = value; } }
+    protected int64 _col;
+    public int64 col { get { return this._col; } set { this._col = value; } }
+    protected int64 _span_len;
+    public int64 span_len { get { return this._span_len; } set { this._span_len = value; } }
+    protected string? _kind;
+    public string? kind { get { return this._kind; } set { this._kind = value; } }
+    protected string _stage;
+    public string stage { get { return this._stage; } set { this._stage = value; } }
+    protected string? _reason;
+    public string? reason { get { return this._reason; } set { this._reason = value; } }
+
+// @src-line 22 "/home/ppibburr/q/src/main.rb"
+    public R2VDiagnostic () {
+// @src-line 23 "/home/ppibburr/q/src/main.rb"
+        this.file = "";
+// @src-line 24 "/home/ppibburr/q/src/main.rb"
+        this.line = 0;
+// @src-line 25 "/home/ppibburr/q/src/main.rb"
+        this.col = 0;
+// @src-line 26 "/home/ppibburr/q/src/main.rb"
+        this.span_len = 1;
+// @src-line 27 "/home/ppibburr/q/src/main.rb"
+        this.kind = "error";
+// @src-line 28 "/home/ppibburr/q/src/main.rb"
+        this.stage = "r2v";
+// @src-line 29 "/home/ppibburr/q/src/main.rb"
+        this.reason = "";
+    }
+
+
+}
+
 public class CompileError {
-// @src-line 10 "/home/ppibburr/q/src/main.rb"
+// @src-line 37 "/home/ppibburr/q/src/main.rb"
     public static Gee.ArrayList<string> resolve_src_line (string vala_code, int64 vala_line) {
+// @src-line 38 "/home/ppibburr/q/src/main.rb"
         var vlines = new Gee.ArrayList<string>.wrap (vala_code.split ("\n"));
+// @src-line 39 "/home/ppibburr/q/src/main.rb"
         int64 idx = (vala_line - 1);
+// @src-line 40 "/home/ppibburr/q/src/main.rb"
         if ((idx >= ((int64) vlines.size))) {
             idx = (((int64) vlines.size) - 1);
         }
+// @src-line 41 "/home/ppibburr/q/src/main.rb"
         while ((idx >= 0)) {
+// @src-line 42 "/home/ppibburr/q/src/main.rb"
             var ln = RubyRuntime.list_at (vlines, idx).strip ();
+// @src-line 43 "/home/ppibburr/q/src/main.rb"
             GLib.MatchInfo _match_0;
             if ((RubyRuntime.regex_match_index (new GLib.Regex ("^// @src-line ([0-9]+) \"(.*)\"$", 0), ln, out _match_0) != null)) {
+// @src-line 44 "/home/ppibburr/q/src/main.rb"
                 var _arr_0 = new Gee.ArrayList<string?> ();
                 _arr_0.add (_match_0.fetch (2));
                 _arr_0.add (_match_0.fetch (1));
                 return _arr_0;
             }
+// @src-line 46 "/home/ppibburr/q/src/main.rb"
             idx -= 1;
         }
+// @src-line 48 "/home/ppibburr/q/src/main.rb"
         var _arr_1 = new Gee.ArrayList<string> ();
         _arr_1.add ("");
         _arr_1.add ("");
@@ -29,51 +75,263 @@ public class CompileError {
     }
 
 
-// @src-line 28 "/home/ppibburr/q/src/main.rb"
-    public static string format (string stage, string raw_msg, string? vala_code = null) throws GLib.Error {
-        var file = "";
-        int64 line_num = 0;
-        var reason = raw_msg.strip ();
-        var err = " error ";
+// @src-line 54 "/home/ppibburr/q/src/main.rb"
+    public static string extract_token (string reason) {
+// @src-line 55 "/home/ppibburr/q/src/main.rb"
         GLib.MatchInfo _match_1;
-        if ((RubyRuntime.regex_match_index (new GLib.Regex ("^(.*?\\.rb):(.*?):([0-9]+):\\s*(.*)$", 0), reason, out _match_1) != null)) {
-            file = _match_1.fetch (1);
-            err = (" " + (_match_1.fetch (2) ?? "nil") + " ");
-            line_num = int64.parse (_match_1.fetch (3));
-            reason = _match_1.fetch (4);
+        if ((RubyRuntime.regex_match_index (new GLib.Regex ("`([^'\\n]+)'", 0), reason, out _match_1) != null)) {
+// @src-line 56 "/home/ppibburr/q/src/main.rb"
+            return ((string) (_match_1.fetch (1)));
         } else {
             GLib.MatchInfo _match_2;
-            if ((RubyRuntime.regex_match_index (new GLib.Regex ("^.*?/rb2v_[^:]+\\.vala:([0-9]+)\\.[0-9]+-[0-9]+\\.[0-9]+:\\s*error:\\s*([^\\n]*)", 0), reason, out _match_2) != null)) {
-                int64 v_line = int64.parse (_match_2.fetch (1));
-                reason = _match_2.fetch (2);
-                if ((vala_code != null)) {
-                    var mapped = resolve_src_line (((string) (vala_code)), v_line);
-                    if ((((int64) mapped.get ((int) (0)).length) > 0)) {
-                        file = mapped.get ((int) (0));
-                        line_num = int64.parse (mapped.get ((int) (1)));
+            if ((RubyRuntime.regex_match_index (new GLib.Regex ("'([^'\\n]+)'", 0), reason, out _match_2) != null)) {
+// @src-line 58 "/home/ppibburr/q/src/main.rb"
+                return ((string) (_match_2.fetch (1)));
+            }
+        }
+// @src-line 60 "/home/ppibburr/q/src/main.rb"
+        return "";
+    }
+
+
+// @src-line 67 "/home/ppibburr/q/src/main.rb"
+    public static Gee.ArrayList<R2VDiagnostic> parse_all (string stage, string raw_msg, string? vala_code = null) {
+// @src-line 68 "/home/ppibburr/q/src/main.rb"
+        var _arr_2 = new Gee.ArrayList<R2VDiagnostic> ();
+        var diags = _arr_2;
+// @src-line 69 "/home/ppibburr/q/src/main.rb"
+        var lines = new Gee.ArrayList<string>.wrap (raw_msg.split ("\n"));
+// @src-line 70 "/home/ppibburr/q/src/main.rb"
+        int64 i = 0;
+// @src-line 71 "/home/ppibburr/q/src/main.rb"
+        while ((i < ((int64) lines.size))) {
+// @src-line 72 "/home/ppibburr/q/src/main.rb"
+            var ln = RubyRuntime.list_at (lines, i).strip ();
+// @src-line 73 "/home/ppibburr/q/src/main.rb"
+            GLib.MatchInfo _match_3;
+            if ((RubyRuntime.regex_match_index (new GLib.Regex ("^(.*?\\.rb):([^:]+):([0-9]+):([0-9]+):\\s*(.*)$", 0), ln, out _match_3) != null)) {
+// @src-line 74 "/home/ppibburr/q/src/main.rb"
+                var d = new R2VDiagnostic ();
+// @src-line 75 "/home/ppibburr/q/src/main.rb"
+                  d.file = _match_3.fetch (1);
+// @src-line 76 "/home/ppibburr/q/src/main.rb"
+                  d.kind = _match_3.fetch (2);
+// @src-line 77 "/home/ppibburr/q/src/main.rb"
+                  d.line = int64.parse (_match_3.fetch (3));
+// @src-line 78 "/home/ppibburr/q/src/main.rb"
+                  d.col = int64.parse (_match_3.fetch (4));
+// @src-line 79 "/home/ppibburr/q/src/main.rb"
+                  d.reason = _match_3.fetch (5);
+// @src-line 80 "/home/ppibburr/q/src/main.rb"
+                  d.stage = stage;
+// @src-line 81 "/home/ppibburr/q/src/main.rb"
+                var tok = extract_token (((string) (d.reason)));
+// @src-line 82 "/home/ppibburr/q/src/main.rb"
+                  d.span_len = ((((int64) tok.length) > 0) ? ((int64) tok.length) : 1);
+// @src-line 83 "/home/ppibburr/q/src/main.rb"
+                diags.add (d);
+            } else {
+                GLib.MatchInfo _match_4;
+                if ((RubyRuntime.regex_match_index (new GLib.Regex ("^(.*?\\.rb):([^:]+):([0-9]+):\\s*(.*)$", 0), ln, out _match_4) != null)) {
+// @src-line 85 "/home/ppibburr/q/src/main.rb"
+                    var d = new R2VDiagnostic ();
+// @src-line 86 "/home/ppibburr/q/src/main.rb"
+                      d.file = _match_4.fetch (1);
+// @src-line 87 "/home/ppibburr/q/src/main.rb"
+                      d.kind = _match_4.fetch (2);
+// @src-line 88 "/home/ppibburr/q/src/main.rb"
+                      d.line = int64.parse (_match_4.fetch (3));
+// @src-line 89 "/home/ppibburr/q/src/main.rb"
+                      d.reason = _match_4.fetch (4);
+// @src-line 90 "/home/ppibburr/q/src/main.rb"
+                      d.stage = stage;
+// @src-line 91 "/home/ppibburr/q/src/main.rb"
+                    var tok = extract_token (((string) (d.reason)));
+// @src-line 92 "/home/ppibburr/q/src/main.rb"
+                      d.span_len = ((((int64) tok.length) > 0) ? ((int64) tok.length) : 1);
+// @src-line 93 "/home/ppibburr/q/src/main.rb"
+                    diags.add (d);
+                } else {
+                    GLib.MatchInfo _match_5;
+                    if ((RubyRuntime.regex_match_index (new GLib.Regex ("^.*?/rb2v_[^:]+\\.vala:([0-9]+)\\.([0-9]+)-[0-9]+\\.([0-9]+):\\s*error:\\s*(.*)$", 0), ln, out _match_5) != null)) {
+// @src-line 95 "/home/ppibburr/q/src/main.rb"
+                        int64 v_line = int64.parse (_match_5.fetch (1));
+// @src-line 96 "/home/ppibburr/q/src/main.rb"
+                        int64 c1 = int64.parse (_match_5.fetch (2));
+// @src-line 97 "/home/ppibburr/q/src/main.rb"
+                        int64 c2 = int64.parse (_match_5.fetch (3));
+// @src-line 98 "/home/ppibburr/q/src/main.rb"
+                        var d = new R2VDiagnostic ();
+// @src-line 99 "/home/ppibburr/q/src/main.rb"
+                          d.kind = ((string?) ("error"));
+// @src-line 100 "/home/ppibburr/q/src/main.rb"
+                          d.stage = stage;
+// @src-line 101 "/home/ppibburr/q/src/main.rb"
+                          d.reason = _match_5.fetch (4);
+// @src-line 102 "/home/ppibburr/q/src/main.rb"
+                          d.span_len = ((c2 >= c1) ? ((c2 - c1) + 1) : 1);
+// @src-line 103 "/home/ppibburr/q/src/main.rb"
+                        if ((vala_code != null)) {
+// @src-line 104 "/home/ppibburr/q/src/main.rb"
+                            var mapped = resolve_src_line (((string) (vala_code)), v_line);
+// @src-line 105 "/home/ppibburr/q/src/main.rb"
+                            if ((((int64) mapped.get ((int) (0)).length) > 0)) {
+// @src-line 106 "/home/ppibburr/q/src/main.rb"
+                                  d.file = ((string?) (mapped.get ((int) (0))));
+// @src-line 107 "/home/ppibburr/q/src/main.rb"
+                                  d.line = int64.parse (mapped.get ((int) (1)));
+                            }
+                        }
+// @src-line 110 "/home/ppibburr/q/src/main.rb"
+                        diags.add (d);
+                    } else {
+                        GLib.MatchInfo _match_6;
+                        if ((RubyRuntime.regex_match_index (new GLib.Regex ("^.*?\\.vala\\.c:([0-9]+):([0-9]+):\\s*error:\\s*(.*)$", 0), ln, out _match_6) != null)) {
+// @src-line 112 "/home/ppibburr/q/src/main.rb"
+                            var d = new R2VDiagnostic ();
+// @src-line 113 "/home/ppibburr/q/src/main.rb"
+                              d.file = ((string?) ("generated C"));
+// @src-line 114 "/home/ppibburr/q/src/main.rb"
+                              d.line = int64.parse (_match_6.fetch (1));
+// @src-line 115 "/home/ppibburr/q/src/main.rb"
+                              d.col = int64.parse (_match_6.fetch (2));
+// @src-line 116 "/home/ppibburr/q/src/main.rb"
+                              d.kind = ((string?) ("cc error"));
+// @src-line 117 "/home/ppibburr/q/src/main.rb"
+                              d.stage = "cc";
+// @src-line 118 "/home/ppibburr/q/src/main.rb"
+                              d.reason = _match_6.fetch (3);
+// @src-line 119 "/home/ppibburr/q/src/main.rb"
+                            diags.add (d);
+                        }
                     }
                 }
             }
+// @src-line 121 "/home/ppibburr/q/src/main.rb"
+            i += 1;
         }
+// @src-line 123 "/home/ppibburr/q/src/main.rb"
+        return ((Gee.ArrayList<R2VDiagnostic>) (diags));
+    }
+
+
+// @src-line 128 "/home/ppibburr/q/src/main.rb"
+    public static string render_one (R2VDiagnostic d) throws GLib.Error {
+// @src-line 129 "/home/ppibburr/q/src/main.rb"
         var msg = new Ruby.Ansi.AnsiString ();
+// @src-line 130 "/home/ppibburr/q/src/main.rb"
         msg.invert (" R2V ")._op_shl (" ");
-        msg.cell (err, Ruby.Ansi.Color.BLUE, Ruby.Ansi.Color.RED)._op_shl (" ");
-        if (((((int64) file.length) > 0) && (line_num > 0))) {
-            msg.bold (((file ?? "nil") + ":" + (line_num).to_string ()))._op_shl (" ");
+// @src-line 131 "/home/ppibburr/q/src/main.rb"
+        msg.cell ((" " + (d.kind ?? "nil") + " "), Ruby.Ansi.Color.WHITE, Ruby.Ansi.Color.RED)._op_shl (" ");
+// @src-line 133 "/home/ppibburr/q/src/main.rb"
+        if (((((int64) d.file.length) > 0) && (d.line > 0))) {
+// @src-line 134 "/home/ppibburr/q/src/main.rb"
+            var loc = ((d.col > 0) ? ((d.file ?? "nil") + ":" + (d.line).to_string () + ":" + (d.col).to_string ()) : ((d.file ?? "nil") + ":" + (d.line).to_string ()));
+// @src-line 135 "/home/ppibburr/q/src/main.rb"
+            msg.bold (loc)._op_shl (" ");
         }
-        msg.cell (("[" + stage + "]"), Ruby.Ansi.Color.CYAN)._op_shl ((" " + (reason ?? "nil") + "\n"));
-        if ((((((int64) file.length) > 0) && (line_num > 0)) && GLib.FileUtils.test (((string) (file)), GLib.FileTest.IS_REGULAR))) {
+// @src-line 138 "/home/ppibburr/q/src/main.rb"
+        msg.cell (("[" + d.stage + "]"), Ruby.Ansi.Color.CYAN)._op_shl ((" " + (d.reason ?? "nil") + "\n"));
+// @src-line 140 "/home/ppibburr/q/src/main.rb"
+        if ((((((int64) d.file.length) > 0) && (d.line > 0)) && GLib.FileUtils.test (((string) (d.file)), GLib.FileTest.IS_REGULAR))) {
+// @src-line 141 "/home/ppibburr/q/src/main.rb"
             var src = "";
-            int64 _out_2;
-            GLib.FileUtils.get_contents (((string) (file)), out src, out _out_2);
+// @src-line 142 "/home/ppibburr/q/src/main.rb"
+            int64 _out_3;
+            GLib.FileUtils.get_contents (((string) (d.file)), out src, out _out_3);
+// @src-line 143 "/home/ppibburr/q/src/main.rb"
             var slines = new Gee.ArrayList<string>.wrap (src.split ("\n"));
-            if ((((line_num - 1) >= 0) && ((line_num - 1) < ((int64) slines.size)))) {
-                var bad_line = RubyRuntime.list_at (slines, (line_num - 1));
+// @src-line 145 "/home/ppibburr/q/src/main.rb"
+            if ((((d.line - 1) >= 0) && ((d.line - 1) < ((int64) slines.size)))) {
+// @src-line 146 "/home/ppibburr/q/src/main.rb"
+                var bad_line = RubyRuntime.list_at (slines, (d.line - 1));
+// @src-line 147 "/home/ppibburr/q/src/main.rb"
+                var gutter = ((d.line).to_string () + " |");
+// @src-line 148 "/home/ppibburr/q/src/main.rb"
                 msg._op_shl ("  ");
-                msg.cell (((line_num).to_string () + " |"), Ruby.Ansi.Color.YELLOW)._op_shl ((" " + bad_line + "\n"));
+// @src-line 149 "/home/ppibburr/q/src/main.rb"
+                msg.cell (gutter, Ruby.Ansi.Color.YELLOW)._op_shl ((" " + bad_line + "\n"));
+// @src-line 152 "/home/ppibburr/q/src/main.rb"
+                int64 caret_col = d.col;
+// @src-line 153 "/home/ppibburr/q/src/main.rb"
+                int64 caret_len = d.span_len;
+// @src-line 154 "/home/ppibburr/q/src/main.rb"
+                var tok = extract_token (((string) (d.reason)));
+// @src-line 155 "/home/ppibburr/q/src/main.rb"
+                if ((((int64) tok.length) > 0)) {
+// @src-line 156 "/home/ppibburr/q/src/main.rb"
+                    var idx = bad_line.index_of (tok);
+// @src-line 157 "/home/ppibburr/q/src/main.rb"
+                    if ((idx >= 0)) {
+// @src-line 158 "/home/ppibburr/q/src/main.rb"
+                        caret_col = (idx + 1);
+// @src-line 159 "/home/ppibburr/q/src/main.rb"
+                        caret_len = ((int64) tok.length);
+                    }
+                }
+// @src-line 162 "/home/ppibburr/q/src/main.rb"
+                if ((caret_col <= 0)) {
+// @src-line 163 "/home/ppibburr/q/src/main.rb"
+                    var stripped = bad_line.strip ();
+// @src-line 164 "/home/ppibburr/q/src/main.rb"
+                    var lead = bad_line.index_of (stripped);
+// @src-line 165 "/home/ppibburr/q/src/main.rb"
+                    caret_col = ((lead >= 0) ? (lead + 1) : 1);
+// @src-line 166 "/home/ppibburr/q/src/main.rb"
+                    caret_len = ((((int64) stripped.length) > 0) ? ((int64) stripped.length) : 1);
+                }
+// @src-line 169 "/home/ppibburr/q/src/main.rb"
+                var pad_gutter = RubyRuntime.string_repeat (" ", (int64) (((int64) gutter.length)));
+// @src-line 170 "/home/ppibburr/q/src/main.rb"
+                var pad_col = RubyRuntime.string_repeat (" ", (int64) ((caret_col - 1)));
+// @src-line 171 "/home/ppibburr/q/src/main.rb"
+                var tildes = ((caret_len > 1) ? RubyRuntime.string_repeat ("~", (int64) ((caret_len - 1))) : "");
+// @src-line 172 "/home/ppibburr/q/src/main.rb"
+                msg._op_shl ("  ");
+// @src-line 173 "/home/ppibburr/q/src/main.rb"
+                msg.cell (pad_gutter, Ruby.Ansi.Color.YELLOW)._op_shl ((" " + pad_col));
+// @src-line 174 "/home/ppibburr/q/src/main.rb"
+                msg.cell (("^" + tildes), Ruby.Ansi.Color.RED)._op_shl ("\n");
             }
         }
+// @src-line 178 "/home/ppibburr/q/src/main.rb"
         return msg.to_s ();
+    }
+
+
+// @src-line 185 "/home/ppibburr/q/src/main.rb"
+    public static string format (string stage, string raw_msg, string? vala_code = null) throws GLib.Error {
+// @src-line 186 "/home/ppibburr/q/src/main.rb"
+        var diags = parse_all (stage, raw_msg, vala_code);
+// @src-line 187 "/home/ppibburr/q/src/main.rb"
+        if ((((int64) diags.size) == 0)) {
+// @src-line 188 "/home/ppibburr/q/src/main.rb"
+            var fallback = new R2VDiagnostic ();
+// @src-line 189 "/home/ppibburr/q/src/main.rb"
+              fallback.stage = stage;
+// @src-line 190 "/home/ppibburr/q/src/main.rb"
+              fallback.reason = ((string?) (raw_msg.strip ()));
+// @src-line 191 "/home/ppibburr/q/src/main.rb"
+            return render_one (fallback);
+        }
+// @src-line 194 "/home/ppibburr/q/src/main.rb"
+        var @out = new Ruby.Ansi.AnsiString ();
+// @src-line 195 "/home/ppibburr/q/src/main.rb"
+        int64 i = 0;
+// @src-line 196 "/home/ppibburr/q/src/main.rb"
+        while ((i < ((int64) diags.size))) {
+// @src-line 197 "/home/ppibburr/q/src/main.rb"
+            @out._op_shl (render_one (RubyRuntime.list_at (diags, i)));
+// @src-line 198 "/home/ppibburr/q/src/main.rb"
+            i += 1;
+        }
+// @src-line 200 "/home/ppibburr/q/src/main.rb"
+        if ((((int64) diags.size) > 1)) {
+// @src-line 201 "/home/ppibburr/q/src/main.rb"
+            @out.bold (("R2V: " + (((int64) diags.size)).to_string () + " errors found."))._op_shl ("\n");
+        }
+// @src-line 203 "/home/ppibburr/q/src/main.rb"
+        return @out.to_s ();
     }
 
 
@@ -90,509 +348,798 @@ public class R2V {
     protected bool _is_lib;
     protected Ruby2Vala.Parser.ProjectLoader _project_loader;
 
-// @src-line 82 "/home/ppibburr/q/src/main.rb"
+// @src-line 211 "/home/ppibburr/q/src/main.rb"
     public virtual string? find_shared_runtime_so () {
+// @src-line 212 "/home/ppibburr/q/src/main.rb"
         var local_so = GLib.Path.build_filename (GLib.Environment.get_current_dir (), "stdlib", "libruby_runtime.so");
+// @src-line 213 "/home/ppibburr/q/src/main.rb"
         var local_vapi = GLib.Path.build_filename (GLib.Environment.get_current_dir (), "stdlib", "ruby_runtime.vapi");
+// @src-line 215 "/home/ppibburr/q/src/main.rb"
         if ((GLib.FileUtils.test (local_so, GLib.FileTest.IS_REGULAR) && GLib.FileUtils.test (local_vapi, GLib.FileTest.IS_REGULAR))) {
+// @src-line 217 "/home/ppibburr/q/src/main.rb"
             return ((string?) (local_so));
         }
+// @src-line 220 "/home/ppibburr/q/src/main.rb"
         if ((GLib.FileUtils.test ("/usr/local/lib/libruby_runtime.so", GLib.FileTest.IS_REGULAR) && GLib.FileUtils.test ("/usr/local/share/vala/vapi/ruby_runtime.vapi", GLib.FileTest.IS_REGULAR))) {
+// @src-line 222 "/home/ppibburr/q/src/main.rb"
             return ((string?) ("/usr/local/lib/libruby_runtime.so"));
         }
+// @src-line 225 "/home/ppibburr/q/src/main.rb"
         return null;
     }
 
 
-// @src-line 101 "/home/ppibburr/q/src/main.rb"
+// @src-line 230 "/home/ppibburr/q/src/main.rb"
     public virtual Gee.ArrayList<string> find_runtime_vala () {
+// @src-line 231 "/home/ppibburr/q/src/main.rb"
         if (GLib.FileUtils.test ("src/runtime/RbValue.vala", GLib.FileTest.IS_REGULAR)) {
-            var _arr_3 = new Gee.ArrayList<string> ();
-            _arr_3.add ("src/runtime/RbValue.vala");
-            _arr_3.add ("src/runtime/RubyRuntime.vala");
-            _arr_3.add ("src/runtime/JsonObject.vala");
-            _arr_3.add ("src/runtime/OptionParser.vala");
-            return _arr_3;
+// @src-line 232 "/home/ppibburr/q/src/main.rb"
+            var _arr_4 = new Gee.ArrayList<string> ();
+            _arr_4.add ("src/runtime/RbValue.vala");
+            _arr_4.add ("src/runtime/RubyRuntime.vala");
+            _arr_4.add ("src/runtime/JsonObject.vala");
+            _arr_4.add ("src/runtime/OptionParser.vala");
+            return _arr_4;
         }
-        var _arr_4 = new Gee.ArrayList<string> ();
-        _arr_4.add ("/usr/local/share/ruby2vala/RbValue.vala");
-        _arr_4.add ("/usr/local/share/ruby2vala/RubyRuntime.vala");
-        _arr_4.add ("/usr/local/share/ruby2vala/JsonObject.vala");
-        _arr_4.add ("/usr/local/share/ruby2vala/OptionParser.vala");
-        return _arr_4;
+// @src-line 239 "/home/ppibburr/q/src/main.rb"
+        var _arr_5 = new Gee.ArrayList<string> ();
+        _arr_5.add ("/usr/local/share/ruby2vala/RbValue.vala");
+        _arr_5.add ("/usr/local/share/ruby2vala/RubyRuntime.vala");
+        _arr_5.add ("/usr/local/share/ruby2vala/JsonObject.vala");
+        _arr_5.add ("/usr/local/share/ruby2vala/OptionParser.vala");
+        return _arr_5;
     }
 
 
-// @src-line 119 "/home/ppibburr/q/src/main.rb"
+// @src-line 248 "/home/ppibburr/q/src/main.rb"
     public virtual string resolve_extension_dir () {
+// @src-line 249 "/home/ppibburr/q/src/main.rb"
         var ext_env = GLib.Environment.get_variable ("GI_EXTENSION_PATH");
+// @src-line 250 "/home/ppibburr/q/src/main.rb"
         if (((ext_env != null) && (((int64) ext_env.length) > 0))) {
+// @src-line 251 "/home/ppibburr/q/src/main.rb"
             var parts = new Gee.ArrayList<string>.wrap (ext_env.split (":"));
+// @src-line 252 "/home/ppibburr/q/src/main.rb"
             var first_dir = parts.get ((int) (0));
+// @src-line 253 "/home/ppibburr/q/src/main.rb"
             if (first_dir.has_prefix ("~/")) {
+// @src-line 254 "/home/ppibburr/q/src/main.rb"
                 return GLib.Path.build_filename (GLib.Environment.get_home_dir (), first_dir.substring ((long) (2), (long) ((((int64) first_dir.length) - 2))));
             }
+// @src-line 256 "/home/ppibburr/q/src/main.rb"
             if ((((int64) first_dir.length) > 0)) {
                 return first_dir;
             }
         }
+// @src-line 258 "/home/ppibburr/q/src/main.rb"
         return GLib.Path.build_filename (GLib.Environment.get_home_dir (), ".local", "lib", "r2v_gi");
     }
 
 
-// @src-line 134 "/home/ppibburr/q/src/main.rb"
+// @src-line 263 "/home/ppibburr/q/src/main.rb"
     public virtual string get_file_stem (string path) {
+// @src-line 264 "/home/ppibburr/q/src/main.rb"
         var base_name = GLib.Path.get_basename (path);
+// @src-line 265 "/home/ppibburr/q/src/main.rb"
         int64? dot = ((int64) base_name.last_index_of ("."));
+// @src-line 266 "/home/ppibburr/q/src/main.rb"
         return ((dot != null && dot > 0) ? base_name.substring ((long) (0), (long) (dot)) : base_name);
     }
 
 
-// @src-line 140 "/home/ppibburr/q/src/main.rb"
+// @src-line 269 "/home/ppibburr/q/src/main.rb"
     public virtual void init_r2v () {
+// @src-line 270 "/home/ppibburr/q/src/main.rb"
         Ruby2Vala.Sema.VapiLoader.init ();
+// @src-line 273 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.CastLanguageFeature ();
+// @src-line 274 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.ShellAndEnvLanguageFeature ();
+// @src-line 275 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.FileTestLanguageFeature ();
+// @src-line 276 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.ObjectMethodsLanguageFeature ();
+// @src-line 277 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.ProcessLanguageFeature ();
+// @src-line 278 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.RegexLanguageFeature ();
+// @src-line 279 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.HashLanguageFeature ();
+// @src-line 280 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.ExceptionLanguageFeature ();
+// @src-line 283 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Parser.RangeAndForLowerer ();
+// @src-line 284 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Sema.HashCallInferer ();
+// @src-line 285 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Sema.LastArgLambdaInjectionCallInferer ();
+// @src-line 286 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Sema.LoopCallInferer ();
+// @src-line 287 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.AsyncLanguageFeature ();
+// @src-line 288 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.MethodLanguageFeature ();
+// @src-line 289 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Sema.PropertyCallInferer ();
+// @src-line 290 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Sema.ClassAsReceiverCallInferer ();
+// @src-line 291 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Sema.StringCallInferer ();
+// @src-line 292 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Sema.CoreCallInferer ();
+// @src-line 293 "/home/ppibburr/q/src/main.rb"
         new Ruby2Vala.Sema.CollectionsCallInferer ();
+// @src-line 296 "/home/ppibburr/q/src/main.rb"
         Ruby2Vala.Codegen.ValaEmitter.CallEmitter.register_core_emitters ();
     }
 
 
-// @src-line 171 "/home/ppibburr/q/src/main.rb"
+// @src-line 300 "/home/ppibburr/q/src/main.rb"
     public R2V () {
-        var _arr_5 = new Gee.ArrayList<string> ();
-        this._include_dirs = _arr_5;
+// @src-line 301 "/home/ppibburr/q/src/main.rb"
         var _arr_6 = new Gee.ArrayList<string> ();
-        this._runtime_args = _arr_6;
+        this._include_dirs = _arr_6;
+// @src-line 302 "/home/ppibburr/q/src/main.rb"
+        var _arr_7 = new Gee.ArrayList<string> ();
+        this._runtime_args = _arr_7;
+// @src-line 304 "/home/ppibburr/q/src/main.rb"
         this._output_path = null;
+// @src-line 305 "/home/ppibburr/q/src/main.rb"
         this._input_path = "";
+// @src-line 306 "/home/ppibburr/q/src/main.rb"
         this._check_only = false;
+// @src-line 307 "/home/ppibburr/q/src/main.rb"
         this._lean_mode = false;
+// @src-line 308 "/home/ppibburr/q/src/main.rb"
         this._command = "emit";
+// @src-line 309 "/home/ppibburr/q/src/main.rb"
         this._is_lib = false;
+// @src-line 311 "/home/ppibburr/q/src/main.rb"
         init_r2v ();
+// @src-line 313 "/home/ppibburr/q/src/main.rb"
         this._project_loader = new Ruby2Vala.Parser.ProjectLoader (this._include_dirs);
     }
 
 
-// @src-line 188 "/home/ppibburr/q/src/main.rb"
+// @src-line 317 "/home/ppibburr/q/src/main.rb"
     public virtual void parse_options () throws GLib.Error {
+// @src-line 318 "/home/ppibburr/q/src/main.rb"
         RubyRuntime.OptionParser opts = null;
         opts = new RubyRuntime.OptionParser ((o) => {
+// @src-line 319 "/home/ppibburr/q/src/main.rb"
               o.banner = "Usage: ruby2vala [options] [emit|build|run|lib|ext|rbs] <file.rb> [options] [-- args...]";
+// @src-line 320 "/home/ppibburr/q/src/main.rb"
             o.on (new Gee.ArrayList<string>.wrap ({ "-c", "--check", "Check Ruby syntax without transpiling" }), () => {
+// @src-line 321 "/home/ppibburr/q/src/main.rb"
                 this._check_only = true;
             });
+// @src-line 323 "/home/ppibburr/q/src/main.rb"
             o.on (new Gee.ArrayList<string>.wrap ({ "--lean", "Skip auto-loading core stdlib (file, dir)" }), () => {
+// @src-line 324 "/home/ppibburr/q/src/main.rb"
                 this._lean_mode = true;
             });
+// @src-line 326 "/home/ppibburr/q/src/main.rb"
             o.on (new Gee.ArrayList<string>.wrap ({ "--core", "Auto-load core stdlib (default)" }), () => {
+// @src-line 327 "/home/ppibburr/q/src/main.rb"
                 this._lean_mode = false;
             });
+// @src-line 329 "/home/ppibburr/q/src/main.rb"
             o.on (new Gee.ArrayList<string>.wrap ({ "-o", "--output PATH", "Output file path" }), (path) => {
+// @src-line 330 "/home/ppibburr/q/src/main.rb"
                 this._output_path = path;
             });
+// @src-line 332 "/home/ppibburr/q/src/main.rb"
             o.on (new Gee.ArrayList<string>.wrap ({ "-I", "--include DIR", "Add include / extension search directory" }), (dir) => {
+// @src-line 333 "/home/ppibburr/q/src/main.rb"
                 this._include_dirs.add (dir);
             });
+// @src-line 335 "/home/ppibburr/q/src/main.rb"
             o.on (new Gee.ArrayList<string>.wrap ({ "--tags", "List all supported YARD annotation tags and exit" }), () => {
-                var _unk_7 = Ruby2Vala.Parser.YardMeta.format_tags_help ();
-                stdout.printf ("%s\n", (_unk_7 != null ? @"$_unk_7" : "nil"));
+// @src-line 336 "/home/ppibburr/q/src/main.rb"
+                var _unk_8 = Ruby2Vala.Parser.YardMeta.format_tags_help ();
+                stdout.printf ("%s\n", (_unk_8 != null ? @"$_unk_8" : "nil"));
+// @src-line 337 "/home/ppibburr/q/src/main.rb"
                 GLib.Process.exit (0);
             });
+// @src-line 340 "/home/ppibburr/q/src/main.rb"
             o.on (new Gee.ArrayList<string>.wrap ({ "--lib LIB", "Link library" }), (_lib) => {
             });
+// @src-line 342 "/home/ppibburr/q/src/main.rb"
             o.on (new Gee.ArrayList<string>.wrap ({ "-h", "--help", "Show this help message" }), () => {
-                var _unk_8 = opts;
-                stdout.printf ("%s\n", (_unk_8 != null ? @"$_unk_8" : "nil"));
+// @src-line 343 "/home/ppibburr/q/src/main.rb"
+                var _unk_9 = opts;
+                stdout.printf ("%s\n", (_unk_9 != null ? @"$_unk_9" : "nil"));
+// @src-line 344 "/home/ppibburr/q/src/main.rb"
                 GLib.Process.exit (0);
             });
         });
-        var _arr_9 = new Gee.ArrayList<string> ();
-        var cli_args = _arr_9;
+// @src-line 349 "/home/ppibburr/q/src/main.rb"
+        var _arr_10 = new Gee.ArrayList<string> ();
+        var cli_args = _arr_10;
+// @src-line 350 "/home/ppibburr/q/src/main.rb"
         int64 i = 0;
+// @src-line 351 "/home/ppibburr/q/src/main.rb"
         while ((i < ((int64) RubyRuntime._argv_.length))) {
+// @src-line 352 "/home/ppibburr/q/src/main.rb"
             if ((RubyRuntime._argv_[((int) (i) < 0 ? RubyRuntime._argv_.length + (int) (i) : (int) (i))] == "--")) {
+// @src-line 353 "/home/ppibburr/q/src/main.rb"
                 int64 j = (i + 1);
+// @src-line 354 "/home/ppibburr/q/src/main.rb"
                 while ((j < ((int64) RubyRuntime._argv_.length))) {
+// @src-line 355 "/home/ppibburr/q/src/main.rb"
                     this._runtime_args.add (RubyRuntime._argv_[((int) (j) < 0 ? RubyRuntime._argv_.length + (int) (j) : (int) (j))]);
+// @src-line 356 "/home/ppibburr/q/src/main.rb"
                     j += 1;
                 }
+// @src-line 358 "/home/ppibburr/q/src/main.rb"
                 break;
             }
+// @src-line 360 "/home/ppibburr/q/src/main.rb"
             cli_args.add (RubyRuntime._argv_[((int) (i) < 0 ? RubyRuntime._argv_.length + (int) (i) : (int) (i))]);
+// @src-line 361 "/home/ppibburr/q/src/main.rb"
             i += 1;
         }
+// @src-line 364 "/home/ppibburr/q/src/main.rb"
         Gee.ArrayList<string> rest = null;
         string first = null;
         try {
+// @src-line 365 "/home/ppibburr/q/src/main.rb"
             rest = opts.parse_bang (((Gee.ArrayList<string>?) (cli_args)));
+// @src-line 366 "/home/ppibburr/q/src/main.rb"
             if ((((int64) rest.size) < 1)) {
+// @src-line 367 "/home/ppibburr/q/src/main.rb"
                 stdout.printf ("%s\n", (opts).to_string ());
+// @src-line 368 "/home/ppibburr/q/src/main.rb"
                 GLib.Process.exit (1);
             }
+// @src-line 371 "/home/ppibburr/q/src/main.rb"
             first = rest.get ((int) (0));
+// @src-line 373 "/home/ppibburr/q/src/main.rb"
             if ((first == "tags")) {
-                var _unk_10 = Ruby2Vala.Parser.YardMeta.format_tags_help ();
-                stdout.printf ("%s\n", (_unk_10 != null ? @"$_unk_10" : "nil"));
+// @src-line 374 "/home/ppibburr/q/src/main.rb"
+                var _unk_11 = Ruby2Vala.Parser.YardMeta.format_tags_help ();
+                stdout.printf ("%s\n", (_unk_11 != null ? @"$_unk_11" : "nil"));
+// @src-line 375 "/home/ppibburr/q/src/main.rb"
                 GLib.Process.exit (0);
             }
+// @src-line 378 "/home/ppibburr/q/src/main.rb"
             if ((((((((first == "emit") || (first == "build")) || (first == "run")) || (first == "lib")) || (first == "ext")) || (first == "extension")) || (first == "rbs"))) {
+// @src-line 380 "/home/ppibburr/q/src/main.rb"
                 this._command = first;
+// @src-line 381 "/home/ppibburr/q/src/main.rb"
                 if ((((int64) rest.size) < 2)) {
+// @src-line 382 "/home/ppibburr/q/src/main.rb"
                     stdout.printf ("%s\n", (opts).to_string ());
+// @src-line 383 "/home/ppibburr/q/src/main.rb"
                     GLib.Process.exit (1);
                 }
+// @src-line 385 "/home/ppibburr/q/src/main.rb"
                 this._input_path = rest.get ((int) (1));
             } else {
+// @src-line 387 "/home/ppibburr/q/src/main.rb"
                 this._input_path = first;
             }
         } catch (GLib.Error e) {
+// @src-line 390 "/home/ppibburr/q/src/main.rb"
             GLib.printerr ((e.message + "\n"));
+// @src-line 391 "/home/ppibburr/q/src/main.rb"
             stdout.printf ("%s\n", (opts).to_string ());
+// @src-line 392 "/home/ppibburr/q/src/main.rb"
             GLib.Process.exit (1);
         }
+// @src-line 395 "/home/ppibburr/q/src/main.rb"
         this._is_lib = ((((this._command == "lib") || (this._command == "ext")) || (this._command == "extension")) || (this._command == "rbs"));
     }
 
 
-// @src-line 271 "/home/ppibburr/q/src/main.rb"
+// @src-line 400 "/home/ppibburr/q/src/main.rb"
     public virtual void resolve_extensions () {
+// @src-line 401 "/home/ppibburr/q/src/main.rb"
         var ext_env = GLib.Environment.get_variable ("GI_EXTENSION_PATH");
+// @src-line 402 "/home/ppibburr/q/src/main.rb"
         if (((ext_env != null) && (((int64) ext_env.length) > 0))) {
+// @src-line 403 "/home/ppibburr/q/src/main.rb"
             var ext_parts = new Gee.ArrayList<string>.wrap (ext_env.split (":"));
+// @src-line 404 "/home/ppibburr/q/src/main.rb"
             int64 ep_idx = 0;
+// @src-line 405 "/home/ppibburr/q/src/main.rb"
             while ((ep_idx < ((int64) ext_parts.size))) {
+// @src-line 406 "/home/ppibburr/q/src/main.rb"
                 var ep_dir = RubyRuntime.list_at (ext_parts, ep_idx);
+// @src-line 407 "/home/ppibburr/q/src/main.rb"
                 if (ep_dir.has_prefix ("~/")) {
+// @src-line 408 "/home/ppibburr/q/src/main.rb"
                     ep_dir = GLib.Path.build_filename (GLib.Environment.get_home_dir (), ep_dir.substring ((long) (2), (long) ((((int64) ep_dir.length) - 2))));
                 }
+// @src-line 410 "/home/ppibburr/q/src/main.rb"
                 if (((((int64) ep_dir.length) > 0) && (!(this._include_dirs.contains (ep_dir))))) {
+// @src-line 411 "/home/ppibburr/q/src/main.rb"
                     this._include_dirs.add (ep_dir);
                 }
+// @src-line 413 "/home/ppibburr/q/src/main.rb"
                 ep_idx += 1;
             }
         } else {
+// @src-line 416 "/home/ppibburr/q/src/main.rb"
             var default_ext = resolve_extension_dir ();
+// @src-line 417 "/home/ppibburr/q/src/main.rb"
             if ((!(this._include_dirs.contains (default_ext)))) {
+// @src-line 418 "/home/ppibburr/q/src/main.rb"
                 this._include_dirs.add (default_ext);
             }
         }
     }
 
 
-// @src-line 296 "/home/ppibburr/q/src/main.rb"
+// @src-line 425 "/home/ppibburr/q/src/main.rb"
     public virtual void emit_output (string vala_code) throws GLib.Error {
+// @src-line 426 "/home/ppibburr/q/src/main.rb"
         if ((this._output_path != null)) {
+// @src-line 427 "/home/ppibburr/q/src/main.rb"
             GLib.FileUtils.set_contents (((string) (this._output_path)), vala_code);
+// @src-line 428 "/home/ppibburr/q/src/main.rb"
             stdout.printf ("%s\n", ("Emitted " + (this._output_path ?? "nil")));
         } else {
+// @src-line 430 "/home/ppibburr/q/src/main.rb"
             stdout.printf ("%s", vala_code);
         }
     }
 
 
-// @src-line 307 "/home/ppibburr/q/src/main.rb"
+// @src-line 436 "/home/ppibburr/q/src/main.rb"
     public virtual Ruby2Vala.Ir.Program load_and_parse () throws GLib.Error {
+// @src-line 437 "/home/ppibburr/q/src/main.rb"
           this._project_loader.load_core = ((!(this._lean_mode)) && (!(this._is_lib)));
+// @src-line 438 "/home/ppibburr/q/src/main.rb"
         var program = this._project_loader.load_project (this._input_path);
+// @src-line 440 "/home/ppibburr/q/src/main.rb"
         if (this._check_only) {
+// @src-line 441 "/home/ppibburr/q/src/main.rb"
             stdout.printf ("%s\n", "Syntax OK");
+// @src-line 442 "/home/ppibburr/q/src/main.rb"
             GLib.Process.exit (0);
         }
+// @src-line 445 "/home/ppibburr/q/src/main.rb"
           program.is_entry_file = (!(this._is_lib));
+// @src-line 446 "/home/ppibburr/q/src/main.rb"
         return program;
     }
 
 
-// @src-line 323 "/home/ppibburr/q/src/main.rb"
+// @src-line 452 "/home/ppibburr/q/src/main.rb"
     public virtual string transpile (Ruby2Vala.Ir.Program program) throws GLib.Error {
+// @src-line 453 "/home/ppibburr/q/src/main.rb"
         var symtab = new Ruby2Vala.Sema.SymbolTable ();
+// @src-line 454 "/home/ppibburr/q/src/main.rb"
         Ruby2Vala.Sema.VapiLoader.load_packages_into (program.packages, symtab);
+// @src-line 456 "/home/ppibburr/q/src/main.rb"
         var analyzer = new Ruby2Vala.Sema.TypeAnalyzer (symtab);
+// @src-line 457 "/home/ppibburr/q/src/main.rb"
         analyzer.analyze (program);
+// @src-line 459 "/home/ppibburr/q/src/main.rb"
         var emitter = new Ruby2Vala.Codegen.ValaEmitter (symtab);
+// @src-line 460 "/home/ppibburr/q/src/main.rb"
           emitter.emit_line_directives = true;
+// @src-line 461 "/home/ppibburr/q/src/main.rb"
         return emitter.emit (program);
     }
 
 
-// @src-line 338 "/home/ppibburr/q/src/main.rb"
+// @src-line 467 "/home/ppibburr/q/src/main.rb"
     public virtual string resolve_target_out (string stem, int pid_int) {
+// @src-line 468 "/home/ppibburr/q/src/main.rb"
         if ((this._output_path != null)) {
             return ((string) (this._output_path));
         }
+// @src-line 470 "/home/ppibburr/q/src/main.rb"
         if (((this._command == "ext") || (this._command == "extension"))) {
+// @src-line 471 "/home/ppibburr/q/src/main.rb"
             var ext_dir = resolve_extension_dir ();
+// @src-line 472 "/home/ppibburr/q/src/main.rb"
             GLib.DirUtils.create_with_parents (ext_dir, 0755);
+// @src-line 473 "/home/ppibburr/q/src/main.rb"
             return GLib.Path.build_filename (ext_dir, ("lib" + stem + ".so"));
         } else {
             if (this._is_lib) {
+// @src-line 475 "/home/ppibburr/q/src/main.rb"
                 var src_dir = GLib.Path.get_dirname (this._input_path);
+// @src-line 476 "/home/ppibburr/q/src/main.rb"
                 return GLib.Path.build_filename (src_dir, ("lib" + stem + ".so"));
             } else {
                 if ((this._command == "run")) {
+// @src-line 478 "/home/ppibburr/q/src/main.rb"
                     return GLib.Path.build_filename (GLib.Environment.get_tmp_dir (), ("rb2v_" + stem + "_" + (pid_int).to_string ()));
                 }
             }
         }
+// @src-line 480 "/home/ppibburr/q/src/main.rb"
         return stem;
     }
 
 
-// @src-line 357 "/home/ppibburr/q/src/main.rb"
+// @src-line 486 "/home/ppibburr/q/src/main.rb"
     public virtual string resolve_gir_namespace (Ruby2Vala.Ir.Program program, string stem) {
+// @src-line 487 "/home/ppibburr/q/src/main.rb"
         var ns_name = (stem.substring ((long) (0), (long) (1)).up () + stem.substring ((long) (1), (long) ((((int64) stem.length) - 1))));
+// @src-line 488 "/home/ppibburr/q/src/main.rb"
         int64 c_idx = 0;
+// @src-line 489 "/home/ppibburr/q/src/main.rb"
         while ((c_idx < ((int64) program.classes.size))) {
+// @src-line 490 "/home/ppibburr/q/src/main.rb"
             var cls_ns = RubyRuntime.list_at (program.classes, c_idx).namespace_name;
+// @src-line 491 "/home/ppibburr/q/src/main.rb"
             if (((cls_ns != null) && (((int64) cls_ns.length) > 0))) {
+// @src-line 492 "/home/ppibburr/q/src/main.rb"
                 return ((cls_ns == "Ruby") ? ("Ruby" + stem.substring ((long) (0), (long) (1)).up () + stem.substring ((long) (1), (long) ((((int64) stem.length) - 1)))) : cls_ns);
             }
+// @src-line 494 "/home/ppibburr/q/src/main.rb"
             c_idx += 1;
         }
+// @src-line 496 "/home/ppibburr/q/src/main.rb"
         return ns_name;
     }
 
 
-// @src-line 376 "/home/ppibburr/q/src/main.rb"
+// @src-line 505 "/home/ppibburr/q/src/main.rb"
     public virtual void compile_vala (Ruby2Vala.Ir.Program program, string vala_code, string stem, string target_out, int pid_int) throws GLib.Error {
+// @src-line 506 "/home/ppibburr/q/src/main.rb"
         var temp_vala = GLib.Path.build_filename (GLib.Environment.get_tmp_dir (), ("rb2v_" + stem + "_" + (pid_int).to_string () + ".vala"));
+// @src-line 507 "/home/ppibburr/q/src/main.rb"
         GLib.FileUtils.set_contents (temp_vala, vala_code);
-        var _arr_11 = new Gee.ArrayList<string> ();
-        _arr_11.add ("valac");
-        _arr_11.add (temp_vala);
-        _arr_11.add ("--pkg");
-        _arr_11.add ("gee-0.8");
-        var valac_cmd = _arr_11;
+// @src-line 509 "/home/ppibburr/q/src/main.rb"
+        var _arr_12 = new Gee.ArrayList<string> ();
+        _arr_12.add ("valac");
+        _arr_12.add (temp_vala);
+        _arr_12.add ("--pkg");
+        _arr_12.add ("gee-0.8");
+        var valac_cmd = _arr_12;
+// @src-line 511 "/home/ppibburr/q/src/main.rb"
         var shared_rt_so = find_shared_runtime_so ();
+// @src-line 512 "/home/ppibburr/q/src/main.rb"
         var use_shared_rt = (shared_rt_so != null);
+// @src-line 514 "/home/ppibburr/q/src/main.rb"
         if ((use_shared_rt && (shared_rt_so != null))) {
+// @src-line 515 "/home/ppibburr/q/src/main.rb"
             var rt_dir = GLib.Path.get_dirname (((string) (shared_rt_so)));
+// @src-line 516 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("--vapidir");
+// @src-line 517 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add (rt_dir);
+// @src-line 518 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("--pkg");
+// @src-line 519 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("ruby_runtime");
+// @src-line 520 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("--pkg");
+// @src-line 521 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("json-glib-1.0");
+// @src-line 523 "/home/ppibburr/q/src/main.rb"
             if ((!(program.shared_libs.contains (shared_rt_so)))) {
+// @src-line 524 "/home/ppibburr/q/src/main.rb"
                 program.shared_libs.add (shared_rt_so);
             }
         } else {
+// @src-line 527 "/home/ppibburr/q/src/main.rb"
             var rt_files = find_runtime_vala ();
+// @src-line 528 "/home/ppibburr/q/src/main.rb"
             int64 k = 0;
+// @src-line 529 "/home/ppibburr/q/src/main.rb"
             while ((k < ((int64) rt_files.size))) {
+// @src-line 530 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add (RubyRuntime.list_at (rt_files, k));
+// @src-line 531 "/home/ppibburr/q/src/main.rb"
                 k += 1;
             }
         }
-        var _arr_12 = new Gee.ArrayList<string> ();
-        Gee.ArrayList<string> vapi_dirs = _arr_12;
+// @src-line 536 "/home/ppibburr/q/src/main.rb"
         var _arr_13 = new Gee.ArrayList<string> ();
-        Gee.ArrayList<string> external_pkgs = _arr_13;
+        Gee.ArrayList<string> vapi_dirs = _arr_13;
+// @src-line 538 "/home/ppibburr/q/src/main.rb"
+        var _arr_14 = new Gee.ArrayList<string> ();
+        Gee.ArrayList<string> external_pkgs = _arr_14;
+// @src-line 540 "/home/ppibburr/q/src/main.rb"
         int64 p_idx = 0;
+// @src-line 541 "/home/ppibburr/q/src/main.rb"
         while ((p_idx < ((int64) program.packages.size))) {
+// @src-line 542 "/home/ppibburr/q/src/main.rb"
             var pkg = RubyRuntime.list_at (program.packages, p_idx);
+// @src-line 543 "/home/ppibburr/q/src/main.rb"
             if (pkg.has_suffix (".vapi")) {
+// @src-line 544 "/home/ppibburr/q/src/main.rb"
                 var vdir = GLib.Path.get_dirname (pkg);
+// @src-line 545 "/home/ppibburr/q/src/main.rb"
                 var vstem = get_file_stem (pkg);
+// @src-line 546 "/home/ppibburr/q/src/main.rb"
                 if ((!(vapi_dirs.contains (vdir)))) {
+// @src-line 547 "/home/ppibburr/q/src/main.rb"
                     vapi_dirs.add (vdir);
+// @src-line 548 "/home/ppibburr/q/src/main.rb"
                     valac_cmd.add ("--vapidir");
+// @src-line 549 "/home/ppibburr/q/src/main.rb"
                     valac_cmd.add (vdir);
                 }
+// @src-line 551 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add ("--pkg");
+// @src-line 552 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add (vstem);
             } else {
                 if (pkg.has_suffix (".vala")) {
+// @src-line 554 "/home/ppibburr/q/src/main.rb"
                     valac_cmd.add (pkg);
                 } else {
+// @src-line 556 "/home/ppibburr/q/src/main.rb"
                     external_pkgs.add (pkg);
+// @src-line 557 "/home/ppibburr/q/src/main.rb"
                     valac_cmd.add ("--pkg");
+// @src-line 558 "/home/ppibburr/q/src/main.rb"
                     valac_cmd.add (pkg);
                 }
             }
+// @src-line 560 "/home/ppibburr/q/src/main.rb"
             p_idx += 1;
         }
+// @src-line 563 "/home/ppibburr/q/src/main.rb"
         var out_dir = GLib.Path.get_dirname (target_out);
+// @src-line 564 "/home/ppibburr/q/src/main.rb"
         var gir_name = "";
+// @src-line 565 "/home/ppibburr/q/src/main.rb"
         var gir_path = "";
+// @src-line 566 "/home/ppibburr/q/src/main.rb"
         var typelib_path = "";
+// @src-line 568 "/home/ppibburr/q/src/main.rb"
         if (this._is_lib) {
+// @src-line 569 "/home/ppibburr/q/src/main.rb"
             var ns_name = resolve_gir_namespace (program, stem).replace (".", "");
+// @src-line 570 "/home/ppibburr/q/src/main.rb"
             gir_name = (ns_name + "-0.1.gir");
+// @src-line 571 "/home/ppibburr/q/src/main.rb"
             gir_path = GLib.Path.build_filename (out_dir, gir_name);
+// @src-line 572 "/home/ppibburr/q/src/main.rb"
             typelib_path = GLib.Path.build_filename (out_dir, (ns_name + "-0.1.typelib"));
+// @src-line 575 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add (("--library=" + stem));
+// @src-line 576 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("-H");
+// @src-line 577 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add (GLib.Path.build_filename (out_dir, ("r2v_" + stem + ".h")));
+// @src-line 578 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add (("--vapi=" + GLib.Path.build_filename (out_dir, (stem + ".vapi"))));
+// @src-line 579 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add (("--gir=" + gir_name));
+// @src-line 580 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("-X");
+// @src-line 581 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add (("-I" + out_dir));
+// @src-line 582 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("-X");
+// @src-line 583 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("-fPIC");
+// @src-line 584 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("-X");
+// @src-line 585 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("-shared");
         }
-        var _arr_14 = new Gee.ArrayList<string> ();
-        Gee.ArrayList<string> linked_dirs = _arr_14;
+// @src-line 589 "/home/ppibburr/q/src/main.rb"
+        var _arr_15 = new Gee.ArrayList<string> ();
+        Gee.ArrayList<string> linked_dirs = _arr_15;
+// @src-line 590 "/home/ppibburr/q/src/main.rb"
         int64 s_idx = 0;
+// @src-line 591 "/home/ppibburr/q/src/main.rb"
         while ((s_idx < ((int64) program.shared_libs.size))) {
+// @src-line 592 "/home/ppibburr/q/src/main.rb"
             var so_path = RubyRuntime.list_at (program.shared_libs, s_idx);
+// @src-line 593 "/home/ppibburr/q/src/main.rb"
             var lib_dir = GLib.Path.get_dirname (((string) (so_path)));
+// @src-line 594 "/home/ppibburr/q/src/main.rb"
             var base_so = GLib.Path.get_basename (((string) (so_path)));
+// @src-line 596 "/home/ppibburr/q/src/main.rb"
             if ((!(linked_dirs.contains (lib_dir)))) {
+// @src-line 597 "/home/ppibburr/q/src/main.rb"
                 linked_dirs.add (lib_dir);
+// @src-line 598 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add ("-X");
+// @src-line 599 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add (("-I" + lib_dir));
+// @src-line 600 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add ("-X");
+// @src-line 601 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add (("-L" + lib_dir));
+// @src-line 602 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add ("-X");
+// @src-line 603 "/home/ppibburr/q/src/main.rb"
                 valac_cmd.add (("-Wl,-rpath," + lib_dir));
             }
+// @src-line 605 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("-X");
+// @src-line 606 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add (("-l:" + base_so));
+// @src-line 607 "/home/ppibburr/q/src/main.rb"
             s_idx += 1;
         }
+// @src-line 610 "/home/ppibburr/q/src/main.rb"
         valac_cmd.add ("-o");
+// @src-line 611 "/home/ppibburr/q/src/main.rb"
         valac_cmd.add (target_out);
-        var _jsb_15 = new GLib.StringBuilder ();
-        for (int _ji_16 = 0; _ji_16 < valac_cmd.size; _ji_16++) { if (_ji_16 > 0) _jsb_15.append (" "); _jsb_15.append (valac_cmd.get (_ji_16)); }
-        stdout.printf ("%s\n", ("R2V (bootstrapped main.rb) - " + _jsb_15.str));
+// @src-line 613 "/home/ppibburr/q/src/main.rb"
+        var _jsb_16 = new GLib.StringBuilder ();
+        for (int _ji_17 = 0; _ji_17 < valac_cmd.size; _ji_17++) { if (_ji_17 > 0) _jsb_16.append (" "); _jsb_16.append (valac_cmd.get (_ji_17)); }
+        stdout.printf ("%s\n", ("R2V (bootstrapped main.rb) - " + _jsb_16.str));
+// @src-line 615 "/home/ppibburr/q/src/main.rb"
         int exit_status = ((int) (0));
+// @src-line 617 "/home/ppibburr/q/src/main.rb"
         string stde = ((string) (null));
-        string _out_17;
-        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (valac_cmd), null, GLib.SpawnFlags.SEARCH_PATH, null, out _out_17, out stde, out exit_status);
+// @src-line 618 "/home/ppibburr/q/src/main.rb"
+        string _out_18;
+        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (valac_cmd), null, GLib.SpawnFlags.SEARCH_PATH, null, out _out_18, out stde, out exit_status);
+// @src-line 619 "/home/ppibburr/q/src/main.rb"
         GLib.FileUtils.unlink (temp_vala);
+// @src-line 621 "/home/ppibburr/q/src/main.rb"
         if ((exit_status != 0)) {
-            if ((stde != null)) {
+// @src-line 622 "/home/ppibburr/q/src/main.rb"
+            if (((stde != null) && (GLib.Environment.get_variable ("R2V_DEBUG") != null))) {
                 GLib.printerr ((stde + "\n"));
             }
-            stdout.printf ("%s\n", CompileError.format ("valac", stde, ((string?) (vala_code))));
-            GLib.printerr ("valac compilation failed.\n");
+// @src-line 623 "/home/ppibburr/q/src/main.rb"
+            GLib.printerr (CompileError.format ("valac", ((stde != null) ? stde : "valac compilation failed"), ((string?) (vala_code))));
+// @src-line 624 "/home/ppibburr/q/src/main.rb"
             GLib.Process.exit (1);
         }
+// @src-line 628 "/home/ppibburr/q/src/main.rb"
         if (this._is_lib) {
+// @src-line 629 "/home/ppibburr/q/src/main.rb"
             write_deps (out_dir, stem, use_shared_rt, external_pkgs);
+// @src-line 630 "/home/ppibburr/q/src/main.rb"
             var rbs_path = GLib.Path.build_filename (out_dir, (stem + ".rbs"));
+// @src-line 631 "/home/ppibburr/q/src/main.rb"
             GLib.FileUtils.set_contents (rbs_path, new Ruby2Vala.Codegen.RbsEmitter ().emit (program));
+// @src-line 633 "/home/ppibburr/q/src/main.rb"
             compile_gir (out_dir, target_out, gir_name, gir_path, typelib_path, vapi_dirs, shared_rt_so);
         }
     }
 
 
-// @src-line 515 "/home/ppibburr/q/src/main.rb"
+// @src-line 642 "/home/ppibburr/q/src/main.rb"
     public virtual void write_deps (string out_dir, string stem, bool use_shared_rt, Gee.ArrayList<string> external_pkgs) throws GLib.Error {
+// @src-line 643 "/home/ppibburr/q/src/main.rb"
         var deps_path = GLib.Path.build_filename (out_dir, (stem + ".deps"));
-        var _arr_18 = new Gee.ArrayList<string> ();
-        _arr_18.add ("gee-0.8");
-        var deps_lines = _arr_18;
+// @src-line 644 "/home/ppibburr/q/src/main.rb"
+        var _arr_19 = new Gee.ArrayList<string> ();
+        _arr_19.add ("gee-0.8");
+        var deps_lines = _arr_19;
+// @src-line 645 "/home/ppibburr/q/src/main.rb"
         if (use_shared_rt) {
             deps_lines.add ("ruby_runtime");
         }
+// @src-line 647 "/home/ppibburr/q/src/main.rb"
         int64 e_idx = 0;
+// @src-line 648 "/home/ppibburr/q/src/main.rb"
         while ((e_idx < ((int64) external_pkgs.size))) {
+// @src-line 649 "/home/ppibburr/q/src/main.rb"
             var ep = RubyRuntime.list_at (external_pkgs, e_idx);
+// @src-line 650 "/home/ppibburr/q/src/main.rb"
             if ((!(deps_lines.contains (ep)))) {
                 deps_lines.add (ep);
             }
+// @src-line 651 "/home/ppibburr/q/src/main.rb"
             e_idx += 1;
         }
-        var _jsb_19 = new GLib.StringBuilder ();
-        for (int _ji_20 = 0; _ji_20 < deps_lines.size; _ji_20++) { if (_ji_20 > 0) _jsb_19.append ("\n"); _jsb_19.append (deps_lines.get (_ji_20)); }
-        GLib.FileUtils.set_contents (deps_path, (_jsb_19.str + "\n"));
+// @src-line 654 "/home/ppibburr/q/src/main.rb"
+        var _jsb_20 = new GLib.StringBuilder ();
+        for (int _ji_21 = 0; _ji_21 < deps_lines.size; _ji_21++) { if (_ji_21 > 0) _jsb_20.append ("\n"); _jsb_20.append (deps_lines.get (_ji_21)); }
+        GLib.FileUtils.set_contents (deps_path, (_jsb_20.str + "\n"));
     }
 
 
-// @src-line 538 "/home/ppibburr/q/src/main.rb"
+// @src-line 665 "/home/ppibburr/q/src/main.rb"
     public virtual void compile_gir (string out_dir, string target_out, string gir_name, string gir_path, string typelib_path, Gee.ArrayList<string> vapi_dirs, string? shared_rt_so) throws GLib.Error {
+// @src-line 666 "/home/ppibburr/q/src/main.rb"
         if (((gir_name != gir_path) && GLib.FileUtils.test (gir_name, GLib.FileTest.IS_REGULAR))) {
+// @src-line 667 "/home/ppibburr/q/src/main.rb"
             var gir_xml = "";
-            int64 _out_21;
-            GLib.FileUtils.get_contents (gir_name, out gir_xml, out _out_21);
+// @src-line 668 "/home/ppibburr/q/src/main.rb"
+            int64 _out_22;
+            GLib.FileUtils.get_contents (gir_name, out gir_xml, out _out_22);
+// @src-line 669 "/home/ppibburr/q/src/main.rb"
             GLib.FileUtils.set_contents (gir_path, gir_xml);
+// @src-line 670 "/home/ppibburr/q/src/main.rb"
             GLib.FileUtils.unlink (gir_name);
         }
+// @src-line 673 "/home/ppibburr/q/src/main.rb"
         if ((!(GLib.FileUtils.test (gir_path, GLib.FileTest.IS_REGULAR)))) {
             return;
         }
-        var _arr_22 = new Gee.ArrayList<string> ();
-        _arr_22.add ("g-ir-compiler");
-        _arr_22.add (("--includedir=" + out_dir));
-        var gir_cmd = _arr_22;
+// @src-line 675 "/home/ppibburr/q/src/main.rb"
+        var _arr_23 = new Gee.ArrayList<string> ();
+        _arr_23.add ("g-ir-compiler");
+        _arr_23.add (("--includedir=" + out_dir));
+        var gir_cmd = _arr_23;
+// @src-line 676 "/home/ppibburr/q/src/main.rb"
         int64 v_idx = 0;
+// @src-line 677 "/home/ppibburr/q/src/main.rb"
         while ((v_idx < ((int64) vapi_dirs.size))) {
+// @src-line 678 "/home/ppibburr/q/src/main.rb"
             var vdir = RubyRuntime.list_at (vapi_dirs, v_idx);
+// @src-line 679 "/home/ppibburr/q/src/main.rb"
             if ((vdir != out_dir)) {
                 gir_cmd.add (("--includedir=" + vdir));
             }
+// @src-line 680 "/home/ppibburr/q/src/main.rb"
             v_idx += 1;
         }
+// @src-line 683 "/home/ppibburr/q/src/main.rb"
         if ((shared_rt_so != null)) {
+// @src-line 684 "/home/ppibburr/q/src/main.rb"
             var rt_dir = GLib.Path.get_dirname (((string) (shared_rt_so)));
+// @src-line 685 "/home/ppibburr/q/src/main.rb"
             if (((rt_dir != out_dir) && (!(vapi_dirs.contains (rt_dir))))) {
                 gir_cmd.add (("--includedir=" + rt_dir));
             }
         }
+// @src-line 688 "/home/ppibburr/q/src/main.rb"
         gir_cmd.add (("--shared-library=" + target_out));
+// @src-line 689 "/home/ppibburr/q/src/main.rb"
         gir_cmd.add (gir_path);
+// @src-line 690 "/home/ppibburr/q/src/main.rb"
         gir_cmd.add ("-o");
+// @src-line 691 "/home/ppibburr/q/src/main.rb"
         gir_cmd.add (typelib_path);
-        var _jsb_23 = new GLib.StringBuilder ();
-        for (int _ji_24 = 0; _ji_24 < gir_cmd.size; _ji_24++) { if (_ji_24 > 0) _jsb_23.append (" "); _jsb_23.append (gir_cmd.get (_ji_24)); }
-        stdout.printf ("%s\n", ("R2V (GIR) - " + _jsb_23.str));
+// @src-line 693 "/home/ppibburr/q/src/main.rb"
+        var _jsb_24 = new GLib.StringBuilder ();
+        for (int _ji_25 = 0; _ji_25 < gir_cmd.size; _ji_25++) { if (_ji_25 > 0) _jsb_24.append (" "); _jsb_24.append (gir_cmd.get (_ji_25)); }
+        stdout.printf ("%s\n", ("R2V (GIR) - " + _jsb_24.str));
+// @src-line 695 "/home/ppibburr/q/src/main.rb"
         int gir_status = ((int) (0));
-        string _out_25;
+// @src-line 696 "/home/ppibburr/q/src/main.rb"
         string _out_26;
-        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (gir_cmd), null, GLib.SpawnFlags.SEARCH_PATH, null, out _out_25, out _out_26, out gir_status);
+        string _out_27;
+        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (gir_cmd), null, GLib.SpawnFlags.SEARCH_PATH, null, out _out_26, out _out_27, out gir_status);
+// @src-line 697 "/home/ppibburr/q/src/main.rb"
         if ((gir_status != 0)) {
+// @src-line 698 "/home/ppibburr/q/src/main.rb"
             GLib.printerr ("g-ir-compiler failed.\n");
+// @src-line 699 "/home/ppibburr/q/src/main.rb"
             GLib.Process.exit (1);
         }
     }
 
 
-// @src-line 578 "/home/ppibburr/q/src/main.rb"
+// @src-line 705 "/home/ppibburr/q/src/main.rb"
     public virtual void execute_binary (string target_out) throws GLib.Error {
-        var _arr_27 = new Gee.ArrayList<string> ();
-        _arr_27.add (target_out);
-        var run_argv = _arr_27;
+// @src-line 706 "/home/ppibburr/q/src/main.rb"
+        var _arr_28 = new Gee.ArrayList<string> ();
+        _arr_28.add (target_out);
+        var run_argv = _arr_28;
+// @src-line 707 "/home/ppibburr/q/src/main.rb"
         int64 r_idx = 0;
+// @src-line 708 "/home/ppibburr/q/src/main.rb"
         while ((r_idx < ((int64) this._runtime_args.size))) {
+// @src-line 709 "/home/ppibburr/q/src/main.rb"
             run_argv.add (RubyRuntime.list_at (this._runtime_args, r_idx));
+// @src-line 710 "/home/ppibburr/q/src/main.rb"
             r_idx += 1;
         }
+// @src-line 714 "/home/ppibburr/q/src/main.rb"
         int run_status = ((int) (0));
-        string _out_28;
+// @src-line 715 "/home/ppibburr/q/src/main.rb"
         string _out_29;
-        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (run_argv), null, ((GLib.SpawnFlags) (0)), null, out _out_28, out _out_29, out run_status);
+        string _out_30;
+        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (run_argv), null, ((GLib.SpawnFlags) (0)), null, out _out_29, out _out_30, out run_status);
+// @src-line 716 "/home/ppibburr/q/src/main.rb"
         GLib.FileUtils.unlink (target_out);
+// @src-line 718 "/home/ppibburr/q/src/main.rb"
         int64 code = (GLib.Process.if_exited (run_status) ? GLib.Process.exit_status (run_status) : 1);
+// @src-line 719 "/home/ppibburr/q/src/main.rb"
         GLib.Process.exit (((int) code));
     }
 
 
-// @src-line 596 "/home/ppibburr/q/src/main.rb"
+// @src-line 723 "/home/ppibburr/q/src/main.rb"
     public virtual void run () throws GLib.Error {
+// @src-line 724 "/home/ppibburr/q/src/main.rb"
         parse_options ();
+// @src-line 725 "/home/ppibburr/q/src/main.rb"
         resolve_extensions ();
+// @src-line 727 "/home/ppibburr/q/src/main.rb"
         Ruby2Vala.Ir.Program program = null;
         string stem = null;
         string? out_dir = null;
@@ -600,18 +1147,23 @@ public class R2V {
         int pid_int = 0;
         string target_out = null;
         try {
+// @src-line 728 "/home/ppibburr/q/src/main.rb"
             program = load_and_parse ();
+// @src-line 730 "/home/ppibburr/q/src/main.rb"
             if ((this._is_lib && (this._input_path != null))) {
+// @src-line 731 "/home/ppibburr/q/src/main.rb"
                 stem = get_file_stem (this._input_path);
+// @src-line 732 "/home/ppibburr/q/src/main.rb"
                 out_dir = (((this._output_path != null) && this._output_path.has_suffix ("/")) ? this._output_path : "stdlib");
-                        var _arr_30 = new Gee.ArrayList<string> ();
-                        _arr_30.add ((stem + ".vapi"));
-                        _arr_30.add ((stem + ".rbs"));
-                        _arr_30.add (("r2v_" + stem + ".h"));
-                        _arr_30.add ((stem + ".h"));
-                        _arr_30.add (("lib" + stem + ".so"));
-                        _arr_30.add ((stem + ".so"));
-                        foreach (var fname in _arr_30) {
+// @src-line 733 "/home/ppibburr/q/src/main.rb"
+                        var _arr_31 = new Gee.ArrayList<string> ();
+                        _arr_31.add ((stem + ".vapi"));
+                        _arr_31.add ((stem + ".rbs"));
+                        _arr_31.add (("r2v_" + stem + ".h"));
+                        _arr_31.add ((stem + ".h"));
+                        _arr_31.add (("lib" + stem + ".so"));
+                        _arr_31.add ((stem + ".so"));
+                        foreach (var fname in _arr_31) {
                         var p = GLib.Path.build_filename (((string) (out_dir)), fname);
                     if (GLib.FileUtils.test (p, GLib.FileTest.IS_REGULAR)) {
                         GLib.FileUtils.unlink (p);
@@ -619,26 +1171,43 @@ public class R2V {
                 }
                 ;
             }
+// @src-line 741 "/home/ppibburr/q/src/main.rb"
             vala_code = transpile (program);
+// @src-line 743 "/home/ppibburr/q/src/main.rb"
             if ((this._command == "rbs")) {
+// @src-line 744 "/home/ppibburr/q/src/main.rb"
                 var rbs_code = new Ruby2Vala.Codegen.RbsEmitter ().emit (program);
+// @src-line 745 "/home/ppibburr/q/src/main.rb"
                 emit_output (rbs_code);
+// @src-line 746 "/home/ppibburr/q/src/main.rb"
                 GLib.Process.exit (0);
             }
+// @src-line 750 "/home/ppibburr/q/src/main.rb"
             if ((this._command == "emit")) {
+// @src-line 751 "/home/ppibburr/q/src/main.rb"
                 emit_output (vala_code);
+// @src-line 752 "/home/ppibburr/q/src/main.rb"
                 GLib.Process.exit (0);
             }
+// @src-line 755 "/home/ppibburr/q/src/main.rb"
             stem = get_file_stem (this._input_path);
+// @src-line 758 "/home/ppibburr/q/src/main.rb"
             pid_int = ((int) ((int64) Posix.getpid ()));
+// @src-line 759 "/home/ppibburr/q/src/main.rb"
             target_out = resolve_target_out (stem, pid_int);
+// @src-line 761 "/home/ppibburr/q/src/main.rb"
             compile_vala (program, vala_code, stem, target_out, pid_int);
+// @src-line 763 "/home/ppibburr/q/src/main.rb"
             if ((this._command == "run")) {
+// @src-line 764 "/home/ppibburr/q/src/main.rb"
                 execute_binary (target_out);
             }
+// @src-line 767 "/home/ppibburr/q/src/main.rb"
             Ruby2Vala.debug (Ruby2Vala.debug_level (), "R2V", ("Built " + target_out + "\n"));
         } catch (GLib.Error e) {
+// @src-line 769 "/home/ppibburr/q/src/main.rb"
             stdout.printf ("%s\n", CompileError.format ("r2v", e.message));
+// @src-line 771 "/home/ppibburr/q/src/main.rb"
             Process.exit (1);
         }
     }
@@ -652,7 +1221,9 @@ public class R2VMain : GLib.Object {
     public int run (string[] args) {
         RubyRuntime.init(args);
         try {
+// @src-line 776 "/home/ppibburr/q/src/main.rb"
             var c = new R2V ();
+// @src-line 777 "/home/ppibburr/q/src/main.rb"
             c.run ();
         } catch (GLib.Error _err) {
             stderr.printf ("%s: %s\n", RubyRuntime._program_ ?? "ruby2vala", _err.message);

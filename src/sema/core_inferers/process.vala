@@ -8,14 +8,21 @@ namespace Ruby2Vala.Sema {
     public class ProcessCallInferer : CallInferer {
 // @src-line 7 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
         public ProcessCallInferer () {
+// @src-line 8 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
               this.description = ((string?) ("Infers Process.pid and auto-imports posix"));
+// @src-line 10 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
             this.infer.connect ((_sender_0, ref ctx) => {
+// @src-line 11 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
                 if (ctx.is_stopped) {
                     return;
                 }
+// @src-line 18 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
                 var vrefx = (ctx.call.receiver as Ruby2Vala.Ir.VarRefExpr);
+// @src-line 19 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
                 if (((((vrefx != null) && (vrefx.name == "Process")) && (ctx.call.method_name == "pid")) && (((int64) ctx.call.args.size) == 0))) {
+// @src-line 23 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
                     ctx.analyzer.ensure_package ("posix");
+// @src-line 24 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
                     ctx.stop (RbType.@int64 ());
                 }
             });

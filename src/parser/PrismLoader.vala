@@ -1538,9 +1538,11 @@ if (meta.var_type != null) {
 
         default : {
           var expr_stmt = new Ir.ExprStmt();
+          expr_stmt.line = node_line(node);
           expr_stmt.expr = lower_expr(node);
           return expr_stmt;
         }
+
       }
     }
 
