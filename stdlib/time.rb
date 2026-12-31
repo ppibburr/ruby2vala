@@ -1,4 +1,3 @@
-# @namespace Ruby
 package "glib-2.0"
 
 # @namespace Ruby

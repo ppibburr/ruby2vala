@@ -164,11 +164,13 @@ namespace Ruby2Vala.Sema {
     public Gee.HashMap<string, Ir.MethodDecl> static_methods { get; default = new Gee.HashMap<string, Ir.MethodDecl> (); }
     public string full_name {
       owned get {
-        string x = "";
-        if (decl.namespace_name != null) x="$(decl.namespace_name)::";
-        return @"$(x)$(decl.name)";
+        if (decl.namespace_name != null && decl.namespace_name.length > 0 && !decl.name.contains(".")) {
+          return @"$(decl.namespace_name).$(decl.name)";
+        }
+        return decl.name;
       }
     }
+
     
     public ClassSymbol(Ir.ClassDecl decl) {
       this.decl         = decl;

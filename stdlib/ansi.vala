@@ -82,7 +82,7 @@ namespace Ruby.Ansi {
 
 // @src-line 79 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString bold_bang (string text = "", Ruby.Ansi.Reset reset = Reset.ALL) {
-            clear (((Ruby.Ansi.Reset) (Reset.ALL)));
+            clear (Reset.ALL);
             return bold (text, reset);
         }
 
@@ -100,7 +100,7 @@ namespace Ruby.Ansi {
 
 // @src-line 100 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString invert_bang (string text = "", Ruby.Ansi.Reset reset = Reset.ALL) {
-            clear (((Ruby.Ansi.Reset) (Reset.ALL)));
+            clear (Reset.ALL);
             return invert (text, reset);
         }
 
@@ -120,7 +120,7 @@ namespace Ruby.Ansi {
 
 // @src-line 127 "/home/ppibburr/q/stdlib/ansi.rb"
         public virtual Ansi.AnsiString cell_bang (string text, Ruby.Ansi.Color foreground = Color.DEFAULT, Ruby.Ansi.Color background = Color.DEFAULT, Ruby.Ansi.Reset reset = Reset.ALL) {
-            clear (((Ruby.Ansi.Reset) (Reset.ALL)));
+            clear (Reset.ALL);
             return cell (text, foreground, background, reset);
         }
 

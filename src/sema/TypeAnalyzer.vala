@@ -1063,7 +1063,7 @@ namespace Ruby2Vala.Sema {
           : (csym.decl.super_class != null && find_in_hierarchy(csym, m.name, false) != null);
         if (!has_super_method) {
           throw new GLib.IOError.INVALID_DATA(
-            @"$(bold)$(loc_prefix(expr))$(reset): R2V $(bold)$(red)compile-error$(reset): super: no superclass method '$bold$(m.name)$reset' for class '$(csym.decl.name)'"
+            @"$(loc_prefix(expr)): R2V compile-error: super: no superclass method '$(m.name)' for class '$(csym.decl.name)'"
           );
         }
 
@@ -2873,7 +2873,8 @@ namespace Ruby2Vala.Sema {
       while (cur != null) {
         var csym = resolve_class_symbol(cur);
         if (csym == null) break;
-        foreach (var m in csym.decl.methods) {
+        var method_list = (csym.decl.methods.size > 0) ? (Gee.Collection<Ir.MethodDecl>) csym.decl.methods : csym.methods.values; 
+        foreach (var m in method_list) {
           var sane = sanitize_rb_ident(m.name);
           if (!m.is_static && !m.is_constructor && m.params.size >= 1 &&
               (sane == op_fn || sane.has_prefix(@"$(op_fn)_"))) {
@@ -2891,12 +2892,17 @@ namespace Ruby2Vala.Sema {
         var p0 = m.params.get(0).rb_type;
         if (p0.kind == arg_t.kind) {
           if (p0.kind != TypeKind.CLASS) return m;
-          if (p0.class_name == arg_t.class_name) return m;
+          if (p0.class_name != null && arg_t.class_name != null &&
+              p0.class_name.replace("::", ".") == arg_t.class_name.replace("::", ".")) {
+            return m;
+          }
           var p_csym = (p0.class_name != null) ? resolve_class_symbol(p0.class_name) : null;
           var a_csym = (arg_t.class_name != null) ? resolve_class_symbol(arg_t.class_name) : null;
-          if (p_csym != null && p_csym == a_csym) return m;
+          if (p_csym != null && a_csym != null && p_csym.full_name == a_csym.full_name) return m;
         }
       }
+
+
       // Pass 2: numeric widening (`Integer` -> `Float`)
       foreach (var m in candidates) {
         var p0 = m.params.get(0).rb_type;
