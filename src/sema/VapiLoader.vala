@@ -559,14 +559,14 @@ namespace Ruby2Vala.Sema {
       // while keeping `ir_cls.name = "Ruby.File"` so Vala types emit `Ruby.File` unambiguously
       if (full_name.has_prefix("Ruby.")) {
         var short_name = full_name.substring(5);
-
-        if (!short_name.contains(".")) {
-          ir_cls.namespace_name = "Ruby";
+        if (!symtab.classes.has_key(short_name)) {
           symtab.classes[short_name] = csym;
         }
-        
-        
+        if (!short_name.contains(".")) {
+          ir_cls.namespace_name = "Ruby";
+        }
       }
+
       
       if (full_name == "RubyRuntime.OptionParser") {
         ir_cls.namespace_name = "RubyRuntime";
@@ -715,6 +715,16 @@ namespace Ruby2Vala.Sema {
       }
 
 
+      if (dt is Vala.UnresolvedType) {
+        var ut = (Vala.UnresolvedType) dt;
+        var uname = ut.unresolved_symbol != null ? ut.unresolved_symbol.to_string() : dt.to_string();
+        if (uname != null && uname.length > 0) {
+          if (uname.has_prefix(".")) uname = uname.substring(1);
+          return new RbType(TypeKind.CLASS, uname, dt.nullable);
+        }
+      }
+
+
       if (type_str == "RubyRuntime.RbValue" || type_str == "RbValue") {
         var dyn = RbType.dyn();
         dyn.is_nullable = nullable;
@@ -750,7 +760,9 @@ namespace Ruby2Vala.Sema {
       else if (type_str == "double" || type_str == "float") {
         res = new RbType(TypeKind.FLOAT);
       }
+      
       else {
+        
         res = new RbType(TypeKind.CLASS, type_str);
       }
 

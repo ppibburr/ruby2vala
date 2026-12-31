@@ -28,6 +28,7 @@ namespace RubyRuntime {
         protected OptionCallback? _callback;
         public OptionCallback? callback { get { return this._callback; } set { this._callback = value; } }
 
+// @src-line 39 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public OptionSpec (string? short_flag, string? long_flag, bool takes_arg, bool optional_arg, string summary, string desc, OptionCallback? callback) {
             this.short_flag = short_flag;
             this.long_flag = long_flag;
@@ -53,6 +54,7 @@ namespace RubyRuntime {
         protected Gee.ArrayList<OptionSpec> _specs;
         protected Gee.ArrayList<string> _separators;
 
+// @src-line 56 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public OptionParser (OptionBuilder? block = null) throws GLib.Error {
             this.banner = ("Usage: " + (RubyRuntime._program_ ?? "nil") + " [options]");
             var _arr_0 = new Gee.ArrayList<OptionSpec> ();
@@ -70,11 +72,13 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 73 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual void separator (string text) {
             this._separators.add (text);
         }
 
 
+// @src-line 86 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual OptionParser on (Gee.ArrayList<string> args, OptionCallback? block = null) {
             string? short_f = null;
             string? long_f = null;
@@ -130,6 +134,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 139 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual string to_s () {
             var _arr_5 = new Gee.ArrayList<string> ();
             _arr_5.add (this.banner);
@@ -148,6 +153,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 156 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual Gee.ArrayList<string> parse (Gee.ArrayList<string> argv) throws GLib.Error {
             var _arr_8 = new Gee.ArrayList<string> ();
             Gee.ArrayList<string> rest = _arr_8;
@@ -257,6 +263,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 254 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual Gee.ArrayList<string> parse_bang (Gee.ArrayList<string>? argv = null) throws GLib.Error {
             var _arr_9 = new Gee.ArrayList<string> ();
             Gee.ArrayList<string> input = _arr_9;
@@ -284,6 +291,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 276 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual OptionSpec? find_long (string name) {
                 foreach (var s in this._specs) {
                 if ((s.long_flag == name)) {
@@ -295,6 +303,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 286 "/home/ppibburr/q/src/runtime/OptionParser.rb"
         public virtual OptionSpec? find_short (string name) {
                 foreach (var s in this._specs) {
                 if ((s.short_flag == name)) {

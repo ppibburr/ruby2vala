@@ -12,6 +12,7 @@ namespace Ruby2Vala.Parser {
         protected Gee.ArrayList<string> _search_paths;
         protected Ruby2Vala.Ir.Program _root_program;
 
+// @src-line 12 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public ProjectLoader (Gee.ArrayList<string>? extra_include_dirs = null) {
             this._visited_files = new Gee.HashSet<string> ();
             var _arr_0 = new Gee.ArrayList<string> ();
@@ -27,20 +28,25 @@ namespace Ruby2Vala.Parser {
         }
 
 
+// @src-line 33 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual Ruby2Vala.Ir.Program load_project (string entry_file_path) throws GLib.Error {
             this._visited_files.clear ();
             this._root_program = new Ruby2Vala.Ir.Program ();
               this._root_program.is_entry_file = true;
+            var abs_entry = resolve_canonical_path (entry_file_path, GLib.Environment.get_current_dir ());
+              this._root_program.file_path = abs_entry;
             if (this.load_core) {
+                try_attach_precompiled_lib ("io");
                 try_attach_precompiled_lib ("file");
                 try_attach_precompiled_lib ("dir");
             }
-            var abs_entry = resolve_canonical_path (entry_file_path, GLib.Environment.get_current_dir ());
+            abs_entry = resolve_canonical_path (entry_file_path, GLib.Environment.get_current_dir ());
             load_file_recursive (abs_entry, true);
             return this._root_program;
         }
 
 
+// @src-line 58 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual void load_file_recursive (string abs_path, bool is_entry) throws GLib.Error {
             if (this._visited_files.contains (abs_path)) {
                 return;
@@ -83,6 +89,7 @@ namespace Ruby2Vala.Parser {
         }
 
 
+// @src-line 109 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual string? find_required_file (string req, string current_dir) {
             var candidate_name = (req.has_suffix (".rb") ? req : (req + ".rb"));
             var local_path = GLib.Path.build_filename (current_dir, candidate_name);
@@ -102,6 +109,7 @@ namespace Ruby2Vala.Parser {
         }
 
 
+// @src-line 132 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual string? find_so_for_vapi (string vapi_path) {
             var dir = GLib.Path.get_dirname (vapi_path);
             var base_name = GLib.Path.get_basename (vapi_path);
@@ -118,6 +126,7 @@ namespace Ruby2Vala.Parser {
         }
 
 
+// @src-line 153 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual string resolve_canonical_path (string path, string base_dir) {
             if (GLib.Path.is_absolute (path)) {
                 return path;
@@ -126,6 +135,7 @@ namespace Ruby2Vala.Parser {
         }
 
 
+// @src-line 160 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
         public virtual bool try_attach_precompiled_lib (string name) {
             var stem = (name.has_suffix (".rb") ? name.substring ((long) (0), (long) ((((int64) name.length) - 3))) : name);
             if (((stem == "json") || (stem == "optparse"))) {

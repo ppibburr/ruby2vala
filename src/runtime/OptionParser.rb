@@ -272,7 +272,7 @@ class OptionParser
 
   # @param name [String]
   # @return [OptionSpec?]
-  private 
+  # private 
   def find_long(name)
     @specs.each do |s|
       return s if s.long_flag == name
@@ -282,7 +282,7 @@ class OptionParser
 
   # @param name [String]
   # @return [OptionSpec?]
-  private 
+  # private 
   def find_short(name)
     @specs.each do |s|
       return s if s.short_flag == name

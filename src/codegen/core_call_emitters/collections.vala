@@ -27,12 +27,14 @@ namespace Ruby2Vala.Codegen {
         
         if (is_enumerable_object(ctx.call.receiver.inferred_type)) return ctx.emitted;
         
-        if (rkind == TypeKind.UNKNOWN && rcode != "ENV" &&
+        if (rkind == TypeKind.UNKNOWN && rcode != "ENV" && call.resolved_method == null &&
             !(call.receiver is Ir.VarRefExpr && emitter.symtab.classes.has_key(rcode))) {
           if (call.method_name == "<<" && call.args.size == 1) {
             var val = emitter.emit_expr(call.args.get(0));
+            //stderr.printf("<<: method_name: %s - rcode: %s\n", call.method_name, rcode);
             return ctx.stop(@"$rcode.add ($val)");
           }
+
           // Index read: arr[i]
           if (call.method_name == "[]" && call.args.size == 1) {
             var arg0 = call.args.get(0);

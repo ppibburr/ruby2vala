@@ -126,6 +126,10 @@ namespace Ruby2Vala.Codegen {
 
   public class ValaEmitter : Object {
     private StringBuilder sb = new StringBuilder();
+    public bool emit_line_directives { get; set; default = true; }
+    private int _last_emitted_line = -1;
+    private string? _last_emitted_file = null;
+    
     internal int indent_level = 0;
     internal int temp_counter = 0;
     internal string? current_match_var = null;
@@ -150,6 +154,20 @@ namespace Ruby2Vala.Codegen {
     public ValaEmitter(Sema.SymbolTable st) {
       Object(symtab : st);
     }
+
+    private bool _suppress_line_directives = false;
+
+    private void emit_source_line (Ir.Node? node) {
+      if (!emit_line_directives || _suppress_line_directives || node == null || node.line <= 0) return;
+      var file = node.source_file ?? current_program_file;
+      if (file == null || file.length == 0 || file == "<eval>") return;
+      if (node.line == _last_emitted_line && file == _last_emitted_file) return;
+      _last_emitted_line = node.line;
+      _last_emitted_file = file;
+      var esc = file.replace("\\", "\\\\").replace("\"", "\\\"");
+      sb.append(@"// @src-line $(node.line) \"$esc\"\n");
+    }
+
 
     private void collect_ctor_supers (Ir.Block? block, Gee.ArrayList<Ir.SuperExpr> out_list, bool is_nested, ref bool any_nested) {
       if (block == null) return;
@@ -314,6 +332,10 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
       
 
     public string emit (Ir.Program program) {
+      current_program_file = program.file_path;
+      _last_emitted_line = -1;
+      _last_emitted_file = null;
+      
       extra_top_level_defs.clear();
       sb.erase();
       indent_level = 0;
@@ -482,6 +504,7 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
       return sb.str;
     }
 
+private string? current_program_file = null;
 
 
 
@@ -561,6 +584,40 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
       string gen_suffix = cls.generic_params.size > 0
                     ? @"<$(string.joinv (", ", cls.generic_params.to_array ()))>"
                     : "";
+
+      if (cls.is_enum) {
+       emit_source_line(cls);
+       emit_line(@"public enum $(cls.name) {");
+       indent_level++;
+       for (int ci = 0; ci < cls.constants.size; ci++) {
+         var c = cls.constants.get(ci);
+         bool is_last = (ci == cls.constants.size - 1);
+         string suffix = is_last ? (cls.methods.size > 0 ? ";" : "") : ",";
+         if (c.value != null && !(c.value is Ir.LiteralExpr && ((Ir.LiteralExpr) c.value).raw_value == "null")) {
+           emit_line(@"$(c.name) = $(emit_expr (c.value))$suffix");
+         } else {
+           emit_line(@"$(c.name)$suffix");
+         }
+       }
+
+       if (cls.methods.size > 0) {
+         emit_line("");
+         foreach (var m in cls.methods) {
+           emit_method(m, false);
+           emit_line("");
+         }
+       }
+       indent_level--;
+       emit_line("}");
+       if (has_ns) {
+         indent_level--;
+         emit_line("}");
+       }
+       current_class = null;
+       return;
+     }
+
+
 
        if (cls.is_struct) {
          emit_line(@"public struct $(cls.name)$(gen_suffix) {");
@@ -824,6 +881,15 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
             emit_line(@"public $t $(prop.name) { set { this.$backing = value; } }");
           }
         }
+
+     foreach (var c in cls.constants) {
+       var ct = (c.explicit_type != null && c.explicit_type.kind != TypeKind.UNKNOWN)
+                ? c.explicit_type.to_vala_type()
+                : (c.value.inferred_type.kind != TypeKind.UNKNOWN ? c.value.inferred_type.to_vala_type() : "int64");
+       var cv = emit_expr(c.value);
+       emit_line(@"public const $ct $(c.name) = $cv;");
+     }
+
 
         // Fields (@ivar -> protected _ivar, @@cvar -> protected static _s_cvar)
         foreach (var field in cls.fields) {
@@ -1150,6 +1216,7 @@ current_class = null;
     }
 
     internal void emit_method (Ir.MethodDecl m, bool is_static_context, bool is_interface = false) {
+      emit_source_line(m);
       if (m.is_external || m.is_delegate) return;
 
       var prev_method = current_method;
@@ -1221,7 +1288,12 @@ current_class = null;
         param_strs.add(@"$dir$ptype $pname$pdef");
       }
       string params_joined = string.joinv(", ", param_strs.to_array());
-      string throws_clause = m.can_throw ? " throws GLib.Error" : "";
+      string throws_clause = "";
+      if (m.throws_types.size > 0) {
+        throws_clause = @" throws $(string.joinv (", ", m.throws_types.to_array ()))";
+      } else if (m.can_throw) {
+        throws_clause = " throws GLib.Error";
+      }
 
       string m_gen_suffix = (!m.is_constructor && m.generic_params.size > 0)
                       ? @"<$(string.joinv (", ", m.generic_params.to_array ()))>"
@@ -1411,6 +1483,7 @@ current_class = null;
     internal Gee.ArrayList<string> extra_top_level_defs = new Gee.ArrayList<string> ();
 
     internal void emit_stmt (Ir.Stmt stmt) {
+      emit_source_line(stmt);
       last_hoisted_try_ret_var = null;
 
 
@@ -1811,9 +1884,12 @@ current_class = null;
         bool is_compound_or_or_assign = (es.expr is Ir.CompoundAssignExpr) || (es.expr is Ir.OrAssignExpr);
 
         bool is_array_append = (es.expr is Ir.CallExpr) &&
-                               ((Ir.CallExpr) es.expr).method_name == "<<" &&
-                               ((Ir.CallExpr) es.expr).receiver != null &&
-                               ((Ir.CallExpr) es.expr).receiver.inferred_type.kind == TypeKind.ARRAY;
+                            ((Ir.CallExpr) es.expr).method_name == "<<" &&
+                            ((Ir.CallExpr) es.expr).receiver != null &&
+                            (((Ir.CallExpr) es.expr).receiver.inferred_type.kind == TypeKind.ARRAY ||
+                             (((Ir.CallExpr) es.expr).receiver.inferred_type.kind == TypeKind.STRING &&
+                              ((Ir.CallExpr) es.expr).receiver is Ir.VarRefExpr));
+
 
         bool is_prop_setter = (es.expr is Ir.CallExpr) &&
                               ((Ir.CallExpr) es.expr).method_name != "[]=" &&
@@ -3209,14 +3285,19 @@ current_class = null;
     internal void emit_stmt_into_pre_stmts (Ir.Stmt stmt, int base_indent = 1) {
       var saved_sb = sb;
       int saved_indent = indent_level;
+      bool prev_suppress = _suppress_line_directives;
       sb = new StringBuilder();
       indent_level = base_indent;
+      _suppress_line_directives = true;
 
       emit_stmt(stmt);
 
+      _suppress_line_directives = prev_suppress;
       var rendered = sb.str;
       sb = saved_sb;
       indent_level = saved_indent;
+
+
 
       if (rendered.length > 0) {
         // Trim trailing newline and push each indented line into pre_stmts

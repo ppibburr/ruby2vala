@@ -1,5 +1,9 @@
+require "io"
+
 # @namespace Ruby
-class StringIO < GLib::Object
+class StringIO < RubyFullObject
+  include Ruby::GenericWritable
+
   # @param initial [String]
   def initialize(initial = "")
     # @type [String]
@@ -138,14 +142,14 @@ class StringIO < GLib::Object
   end
 
   # @param str [String]
+  # @return [Integer]
   def puts(str = "")
     if str.end_with?("\n")
-      write(str)
-    else
-      write(str + "\n")
+      return write(str)
     end
-    return
+    return write(str + "\n")
   end
+
 
   # @param str [String]
   def print(str = "")

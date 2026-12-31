@@ -1,6 +1,8 @@
 namespace Ruby2Vala.Ir {
 
   public class Node : Object {
+    public string? source_file { get; set; default = null; }
+
     public int line { get; set; }
     public virtual string emit() {
       return "";
@@ -100,7 +102,8 @@ namespace Ruby2Vala.Ir {
     public Gee.ArrayList<string> interfaces { get; default = new Gee.ArrayList<string> (); }
     public string? namespace_name { get; set; }
     public Gee.ArrayList<string> generic_params { get; default = new Gee.ArrayList<string> (); }
-
+    public Gee.ArrayList<ConstAssignStmt> constants { get; default = new Gee.ArrayList<ConstAssignStmt> (); }
+    public bool is_enum { get; set; default = false; }
 
   }
 
@@ -198,6 +201,7 @@ namespace Ruby2Vala.Ir {
     public bool is_abstract { get; set; default = false; }
     public bool is_property_accessor { get; set; default = false; }
     public bool is_setter { get; set; default = false; }
+    public Gee.ArrayList<string> throws_types { get; set; default = new Gee.ArrayList<string> (); }
     public Gee.ArrayList<RbType> yield_params { get; set; default = new Gee.ArrayList<RbType>(); }
     public RbType? yield_return_type { get; set; default = null; }
     public bool is_async { get; set; default = false; }
@@ -257,6 +261,13 @@ namespace Ruby2Vala.Ir {
     public RbType? explicit_type { get; set; }            // From # @type [String]
     public Expr value { get; set; }
   }
+
+  public class ConstAssignStmt : Stmt {
+    public string name { get; set; }
+    public RbType? explicit_type { get; set; }
+    public Expr value { get; set; }
+  }
+
 
   public enum AssignTargetKind { LOCAL, IVAR, CVAR }
 

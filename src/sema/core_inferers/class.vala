@@ -6,6 +6,7 @@ using RubyRuntime;
 [CCode (gir_namespace = "Ruby2ValaSema", gir_version = "0.1")]
 namespace Ruby2Vala.Sema {
     public class ClassAsReceiverCallInferer : CallInferer {
+// @src-line 12 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
         public virtual string? extract_const_path (Ruby2Vala.Ir.Expr? expr) {
             if ((expr == null)) {
                 return null;
@@ -23,6 +24,7 @@ namespace Ruby2Vala.Sema {
         }
 
 
+// @src-line 25 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
         public ClassAsReceiverCallInferer () {
               this.description = ((string?) ("CallInferer for when Class is as recvr"));
             this.infer.connect ((_sender_0, ref ctx) => {

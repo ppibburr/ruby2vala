@@ -479,23 +479,177 @@ namespace Ruby2Vala.Parser {
       return true;
     }
 
-    private Ir.ClassDecl lower_class(Prism.Node node, YardMeta meta, Ir.Program? program=null) {
+    private bool try_lower_superclass_initializer (Ir.ClassDecl cls, string? raw_sup) throws GLib.Error {
+      if (raw_sup == null) return false;
+      var trimmed = raw_sup.strip();
+
+      // 1. Implicit Struct: `class Simple < { a: Type, b: Type }`
+      if (trimmed.has_prefix("{") && trimmed.has_suffix("}")) {
+        var sub_p = new Prism.Parser(trimmed.data);
+        unowned Prism.Node root = sub_p.parse();
+        unowned var stmts = Prism.Bridge.program_statements(root);
+        if (stmts.size > 0 && stmts.get(0).type == Prism.NodeType.HASH_NODE) {
+          cls.is_struct = true;
+          cls.super_class = null;
+          cls.is_gobject = false;
+          unowned var elems = Prism.Bridge.hash_elements(stmts.get(0));
+          for (size_t i = 0; i < elems.size; i++) {
+            unowned Prism.Node assoc = elems.get(i);
+            if (assoc.type != Prism.NodeType.ASSOC_NODE) continue;
+            unowned Prism.Node? k = Prism.Bridge.assoc_key(assoc);
+            unowned Prism.Node? v = Prism.Bridge.assoc_value(assoc);
+            if (k == null || v == null) continue;
+            var fname = Prism.Bridge.slice(k.location).strip();
+            if (fname.has_suffix(":")) fname = fname.substring(0, fname.length - 1);
+            if (fname.has_prefix(":")) fname = fname.substring(1);
+            var tslice = Prism.Bridge.slice(v.location).strip();
+            var fld = new Ir.FieldDecl();
+            fld.name = fname;
+            fld.rb_type = YardMeta.parse_type(tslice);
+            cls.fields.add(fld);
+            var prop = new Ir.PropertyDecl();
+            prop.name = fname;
+            prop.rb_type = fld.rb_type.copy();
+            prop.has_getter = true;
+            prop.has_setter = true;
+            cls.properties.add(prop);
+
+          }
+          return true;
+        }
+      }
+
+      // 2. Superclass Array Initializer: `class Foo < [T, ...]` OR `class FooType < [:one, :two, three_is_four: 4, reserved_to: 9]`
+      if (trimmed.has_prefix("[") && trimmed.has_suffix("]")) {
+        var sub_p = new Prism.Parser(trimmed.data);
+        unowned Prism.Node root = sub_p.parse();
+        unowned var stmts = Prism.Bridge.program_statements(root);
+        if (stmts.size > 0 && stmts.get(0).type == Prism.NodeType.ARRAY_NODE) {
+          unowned var elems = Prism.Bridge.array_elements(stmts.get(0));
+          bool all_consts = (elems.size > 0);
+          for (size_t i = 0; i < elems.size; i++) {
+            if (elems.get(i).type != Prism.NodeType.CONSTANT_READ_NODE) {
+              all_consts = false;
+              break;
+            }
+          }
+
+          // 2a. Explicit Generics: `class Foo < [T, U]`
+          if (all_consts) {
+            cls.super_class = null;
+            for (size_t i = 0; i < elems.size; i++) {
+              var gname = Prism.Bridge.var_read_name(sub_p, elems.get(i));
+              if (!cls.generic_params.contains(gname)) {
+                cls.generic_params.add(gname);
+              }
+            }
+            return true;
+          }
+
+          // 2b. Implicit Enum: `class FooType < [:one, :two, three_is_four: 4, reserved_to: 9]`
+          cls.is_enum = true;
+          cls.super_class = null;
+          cls.is_gobject = false;
+          int64 next_val = 0;
+          int reserved_idx = 0;
+
+          unowned var prev_parser = this.parser;
+          this.parser = sub_p;
+
+          for (size_t i = 0; i < elems.size; i++) {
+            unowned Prism.Node el = elems.get(i);
+            if (el.type == Prism.NodeType.SYMBOL_NODE) {
+              var sname = Prism.Bridge.slice(el.location).strip();
+              if (sname.has_prefix(":")) sname = sname.substring(1);
+              var cstmt = new Ir.ConstAssignStmt();
+              cstmt.name = sname.up();
+              cstmt.value = new Ir.LiteralExpr(RbType.int64(), next_val.to_string());
+              cls.constants.add(cstmt);
+              next_val++;
+            } else if (el.type == Prism.NodeType.KEYWORD_HASH_NODE) {
+              unowned Prism.NodeList? klist = Prism.Bridge.keyword_hash_elements(el);
+              if (klist != null) {
+                for (size_t ki = 0; ki < klist.size; ki++) {
+                  unowned Prism.Node assoc = klist.get(ki);
+                  if (assoc.type != Prism.NodeType.ASSOC_NODE) continue;
+                  unowned Prism.Node? k = Prism.Bridge.assoc_key(assoc);
+                  unowned Prism.Node? v = Prism.Bridge.assoc_value(assoc);
+                  if (k == null || v == null) continue;
+                  var kname = Prism.Bridge.slice(k.location).strip();
+                  if (kname.has_suffix(":")) kname = kname.substring(0, kname.length - 1);
+                  var vexpr = lower_expr(v);
+                  int64? int_v = null;
+                  if (vexpr is Ir.LiteralExpr) {
+                    int64 parsed = 0;
+                    if (int64.try_parse(((Ir.LiteralExpr) vexpr).raw_value, out parsed)) {
+                      int_v = parsed;
+                    }
+                  }
+
+                  if (kname == "reserved_to" && int_v != null) {
+                    while (next_val <= int_v) {
+                      var rstmt = new Ir.ConstAssignStmt();
+                      rstmt.name = @"RESERVED_$(reserved_idx++)";
+                      rstmt.value = new Ir.LiteralExpr(RbType.int64(), next_val.to_string());
+                      cls.constants.add(rstmt);
+                      next_val++;
+                    }
+                  } else {
+                    var cstmt = new Ir.ConstAssignStmt();
+                    cstmt.name = kname.up();
+                    cstmt.value = vexpr;
+                    cls.constants.add(cstmt);
+                    if (int_v != null) {
+                      next_val = int_v + 1;
+                    } else {
+                      next_val++;
+                    }
+                  }
+                }
+              }
+            }
+          }
+
+          this.parser = prev_parser;
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+
+    private Ir.ClassDecl lower_class(Prism.Node node, YardMeta meta, Ir.Program? program=null) throws GLib.Error {
       var cls = new Ir.ClassDecl();
       var raw_sup = Prism.Bridge.class_superclass(parser, node);
       cls.super_class = raw_sup != null ? raw_sup.replace ("::", ".") : null;
 
       cls.name = Prism.Bridge.class_name(parser, node);
+      cls.line = node_line(node);
+      cls.source_file = this.current_file_path;
+
       cls.namespace_name = meta.namespace_name ?? file_namespace;
       cls.is_gobject = meta.is_gobject;
       cls.generic_params.add_all(meta.generic_params);
       
-      cls.is_struct = meta.is_struct;
-      if (cls.is_struct) {
-        cls.super_class = null;
-        cls.is_gobject = false;
-      }
-
+      bool handled_sup = try_lower_superclass_initializer(cls, raw_sup);
       
+      if (!handled_sup) {
+        cls.is_struct = meta.is_struct;
+        if (cls.is_struct) {
+          cls.super_class = null;
+          cls.is_gobject = false;
+        }
+        
+        cls.is_enum = meta.is_enum;
+        if (cls.is_enum) {
+          cls.is_gobject = false;
+          if (cls.super_class != null) {
+            throw new GLib.IOError.INVALID_DATA(@"$(current_file_path):$(cls.line): error: @enum class '$(cls.name)' cannot inherit from '$(cls.super_class)'");
+          }
+        }
+      } 
+
       cls.is_external = meta.is_extern;
       if (meta.parent_name != null) cls.super_class = meta.parent_name;
       foreach (var inc in meta.included_names) {
@@ -518,17 +672,42 @@ namespace Ruby2Vala.Parser {
           unowned Prism.Node child = stmts.get(i);
           var child_meta = consume_leading_yard(child, program,cls);
 
-          if (child.type == Prism.NodeType.STRING_NODE && Prism.Bridge.string_is_heredoc(child)) {
-            if (child_meta.method_decl_name != null) {
-              cls.methods.add(build_extern_method(child_meta));
-            }
-            cls.inline_vala_blocks.add(Prism.Bridge.string_unescaped(child));
-            continue;
-          }
+       if (child.type == Prism.NodeType.STRING_NODE && Prism.Bridge.string_is_heredoc(child)) {
+         if (child_meta.method_decl_name != null) {
+           cls.methods.add(build_extern_method(child_meta));
+         }
+         cls.inline_vala_blocks.add(Prism.Bridge.string_unescaped(child));
+         continue;
+       }
+       if (child.type == Prism.NodeType.INTERPOLATED_STRING_NODE) {
+         unowned Prism.NodeList parts = Prism.Bridge.interpolated_string_parts(child);
+         var sb = new GLib.StringBuilder();
+         bool all_static = true;
+         for (size_t pi = 0; pi < parts.size; pi++) {
+           unowned Prism.Node part = parts.get(pi);
+           if (part.type == Prism.NodeType.STRING_NODE) {
+             sb.append(Prism.Bridge.string_unescaped(part));
+           } else {
+             all_static = false;
+             break;
+           }
+         }
+         if (all_static && sb.len > 0) {
+           if (child_meta.method_decl_name != null) {
+             cls.methods.add(build_extern_method(child_meta));
+           }
+           cls.inline_vala_blocks.add(sb.str);
+           continue;
+         }
+       }
+
 
 
          if (child.type == Prism.NodeType.DEF_NODE) {
            var def_mname = Prism.Bridge.def_name(parser, child);
+           if (cls.is_enum && def_mname == "initialize") {
+             throw new GLib.IOError.INVALID_DATA(@"$(current_file_path):$(node_line(child)): error: @enum class '$(cls.name)' cannot define initialize");
+           }
 
            unowned Prism.Node? def_recv = Prism.Bridge.def_receiver(child);
            if (def_mname == "construct") {
@@ -556,6 +735,10 @@ namespace Ruby2Vala.Parser {
           }
           
           else if (child.type == Prism.NodeType.CLASS_VARIABLE_WRITE_NODE) {
+            if (cls.is_enum) {
+              throw new GLib.IOError.INVALID_DATA(@"$(current_file_path):$(node_line(child)): error: @enum class '$(cls.name)' cannot declare class variables");
+            }
+
            var cvar_raw = Prism.Bridge.cvar_write_name(parser, child);
            var val_expr = lower_expr(Prism.Bridge.cvar_write_value(child));
            var fld = new Ir.FieldDecl();
@@ -565,6 +748,17 @@ namespace Ruby2Vala.Parser {
            fld.default_value = val_expr;
            cls.fields.add(fld);
          }
+         
+       else if (child.type == Prism.NodeType.CONSTANT_WRITE_NODE) {
+         var cstmt = new Ir.ConstAssignStmt();
+         cstmt.name = Prism.Bridge.const_write_name(parser, child);
+         cstmt.explicit_type = child_meta.var_type;
+         cstmt.value = lower_expr(Prism.Bridge.const_write_value(child));
+         cls.constants.add(cstmt);
+       }
+
+
+
 
         }
       }
@@ -646,6 +840,9 @@ namespace Ruby2Vala.Parser {
     private Ir.MethodDecl lower_method(Prism.Node node, YardMeta meta) {
       var m = new Ir.MethodDecl();
       m.name = Sema.sanitize_rb_ident(Prism.Bridge.def_name(parser, node));
+      m.line = node_line(node);
+      m.source_file = this.current_file_path;
+
       m.is_static = (Prism.Bridge.def_receiver(node) != null);
       m.is_constructor = (m.name == "initialize");
 
@@ -658,6 +855,13 @@ namespace Ruby2Vala.Parser {
 
 
       m.generic_params.add_all(meta.generic_params);
+
+      if (meta.throws_types.size > 0) {
+        m.can_throw = true;
+        foreach (var tt in meta.throws_types) {
+          if (!m.throws_types.contains(tt)) m.throws_types.add(tt);
+        }
+      }
 
       if (meta.return_type != null) {
         m.return_type = meta.return_type;
@@ -1093,6 +1297,10 @@ namespace Ruby2Vala.Parser {
       if (stmt != null && stmt.line == 0) {
         stmt.line = node_line(node);
       }
+      if (stmt.source_file == null) {
+        stmt.source_file = this.current_file_path;
+      }
+
       return stmt;
     }
 
@@ -1763,7 +1971,7 @@ if (meta.var_type != null) {
          if (call.args.size == 1) {
            d.target = call.args.get(0);
          } else if (call.args.size > 1) {
-           throw new GLib.IOError.INVALID_DATA(@"$(current_file_path):$(call.line): error: `defer` accepts at most 1 call expression");
+           throw new GLib.IOError.INVALID_DATA(@"$(current_file_path):$(call.line): R2V compile-error: `defer` accepts at most 1 call expression");
          }
          d.inferred_type = RbType.unknown();
          return d;

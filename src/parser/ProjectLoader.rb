@@ -27,6 +27,7 @@ class ProjectLoader < GLib::Object
     end
   end
 
+  # @throws GLib.Error
   # @param entry_file_path [String]
   # @return [Ruby2Vala.Ir.Program]
   def load_project(entry_file_path)
@@ -34,18 +35,23 @@ class ProjectLoader < GLib::Object
     # @type [Ruby2Vala::Ir::Program]
     @root_program = Ruby2Vala::Ir::Program.new
     @root_program.is_entry_file = true
+    abs_entry = resolve_canonical_path(entry_file_path, GLib::Environment.get_current_dir)
+    @root_program.file_path = abs_entry
+    
 
     if @load_core
+      try_attach_precompiled_lib("io")
       try_attach_precompiled_lib("file")
       try_attach_precompiled_lib("dir")
-    
     end
+
 
     abs_entry = resolve_canonical_path(entry_file_path, GLib::Environment.get_current_dir)
     load_file_recursive(abs_entry, true)
     return @root_program
   end
 
+  # @throws GLib.Error
   # @param abs_path [String]
   # @param is_entry [Boolean]
   # @return [void]

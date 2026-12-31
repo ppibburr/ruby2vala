@@ -113,6 +113,7 @@ namespace Ruby2Vala.Sema {
       deduplicate_block_delegates(prog);
       resolve_inheritance_modifiers();
       finalize_unknowns();
+      validate_program(prog);
     }
 
     
@@ -313,7 +314,7 @@ namespace Ruby2Vala.Sema {
 
     private void resolve_inheritance_modifiers () {
       foreach (var csym in symtab.classes.values) {
-        if (csym.is_struct) {
+        if (csym.is_struct || csym.is_enum) {
           foreach (var m in csym.decl.methods) {
             m.is_virtual = false;
             m.is_override = false;
@@ -321,6 +322,7 @@ namespace Ruby2Vala.Sema {
           }
           continue;
         }
+
         foreach (var m in csym.decl.methods) {
 
           if (csym.decl.is_external) continue;
@@ -705,7 +707,7 @@ namespace Ruby2Vala.Sema {
            
            
             
-                  var base_prop_name = m.name.has_suffix("=") ? m.name.substring(0, m.name.length - 1) : m.name;
+      var base_prop_name = m.name.has_suffix("=") ? m.name.substring(0, m.name.length - 1) : m.name;
       if (m.is_property_accessor) {
         Ir.PropertyDecl prop;
         if (csym.properties.has_key(base_prop_name)) {
@@ -847,7 +849,7 @@ namespace Ruby2Vala.Sema {
       var sorted_classes = get_sorted_classes();
 
       foreach (var csym in sorted_classes) {
-        if (csym.decl.is_external || csym.decl.is_interface || csym.decl.is_struct) continue;
+        if (csym.decl.is_external || csym.decl.is_interface || csym.decl.is_struct || csym.decl.is_enum) continue;
         if (csym.decl.super_class == null) continue;
 
         bool has_default_ctor = false;
@@ -911,6 +913,186 @@ namespace Ruby2Vala.Sema {
       analyze_stmt_list(program.main_stmts, new Scope(null), false);
       analyze_all_methods(sorted_classes, program.top_level_methods);
     }
+    
+    private string loc_prefix (Ir.Node? node) {
+      var file = (node != null ? node.source_file : null) ?? (current_program != null ? current_program.file_path : null) ?? "<eval>";
+      int ln = (node != null && node.line > 0) ? node.line : 1;
+      return @"$file:$ln";
+    }
+
+    private bool satisfies_type_hierarchy (ClassSymbol csym, string target_type) {
+      var clean_target = target_type.strip();
+      int lt = clean_target.index_of("<");
+      if (lt > 0) clean_target = clean_target.substring(0, lt).strip();
+      if (clean_target == "RubyRuntime.BasicObject" || clean_target == "BasicObject") return true;
+      if ((clean_target == "GLib.Object" || clean_target == "Object") && csym.decl.is_gobject) return true;
+
+      var visited = new Gee.HashSet<string> ();
+      var queue = new Gee.ArrayList<ClassSymbol> ();
+      queue.add(csym);
+
+      while (queue.size > 0) {
+        var cur = queue.remove_at(0);
+        if (cur.decl.name == clean_target || cur.full_name == clean_target ||
+            cur.full_name.has_suffix(@".$clean_target")) {
+          return true;
+        }
+        if (visited.contains(cur.full_name)) continue;
+        visited.add(cur.full_name);
+
+        if (cur.decl.super_class != null) {
+          var sup = resolve_class_symbol(cur.decl.super_class);
+          if (sup != null) queue.add(sup);
+          else if (cur.decl.super_class == clean_target || cur.decl.super_class.has_suffix(@".$clean_target")) return true;
+        }
+        foreach (var iface in cur.decl.interfaces) {
+          var isym = resolve_class_symbol(iface);
+          if (isym != null) queue.add(isym);
+          else if (iface == clean_target || iface.has_suffix(@".$clean_target")) return true;
+        }
+      }
+      return false;
+    }
+
+    private void validate_program (Ir.Program prog) throws Error {
+      foreach (var csym in symtab.classes.values) {
+        if (csym.decl.is_external || csym.decl.is_interface || csym.decl.is_enum) continue;
+
+        // 1. Validate @pre-req satisfaction for all included interfaces
+        foreach (var iface_name in csym.decl.interfaces) {
+          var isym = resolve_class_symbol(iface_name);
+          if (isym == null || !isym.decl.is_interface) continue;
+          foreach (var prereq in isym.decl.interfaces) {
+            var psym = resolve_class_symbol(prereq);
+            if (psym != null && !psym.decl.is_interface && csym.decl.super_class != null) {
+              var sup_sym = resolve_class_symbol(csym.decl.super_class);
+              if (sup_sym != null && !satisfies_type_hierarchy(sup_sym, prereq) && !satisfies_type_hierarchy(psym, csym.decl.super_class)) {
+                throw new GLib.IOError.INVALID_DATA(
+                  @"$(loc_prefix(csym.decl)): conflict-error: class '(csym.decl.name)' inherits from '$(csym.decl.super_class)' which conflicts with '$(isym.decl.name)' prerequisite '$prereq'"
+                );
+              }
+            }
+          }
+        }
+
+                
+        // 2. Validate methods (super calls + unreachable statements)
+        foreach (var m in csym.decl.methods) {
+          if (m.is_external || m.body == null) continue;
+          validate_block(m.body, csym, m);
+        }
+      }
+
+      foreach (var gm in prog.top_level_methods) {
+        if (gm.is_external || gm.body == null) continue;
+        validate_block(gm.body, null, gm);
+      }
+
+      foreach (var s in prog.main_stmts) {
+        validate_stmt(s, null, null);
+      }
+    }
+
+    private void validate_block (Ir.Block? block, ClassSymbol? csym, Ir.MethodDecl? m) throws Error {
+      if (block == null) return;
+      bool terminated = false;
+      foreach (var s in block.statements) {
+        if (terminated) {
+          stderr.printf("%s: warning: statement is unreachable\n", loc_prefix(s));
+          break;
+        }
+        validate_stmt(s, csym, m);
+        if (s is Ir.ReturnStmt || s is Ir.RaiseStmt || s is Ir.NextStmt || s is Ir.BreakStmt || s is Ir.RetryStmt) {
+          terminated = true;
+        }
+      }
+    }
+
+    private void validate_stmt (Ir.Stmt stmt, ClassSymbol? csym, Ir.MethodDecl? m) throws Error {
+      if (stmt is Ir.ExprStmt) {
+        validate_expr(((Ir.ExprStmt) stmt).expr, csym, m);
+      } else if (stmt is Ir.AssignStmt) {
+        validate_expr(((Ir.AssignStmt) stmt).value, csym, m);
+      } else if (stmt is Ir.ReturnStmt) {
+        var r = (Ir.ReturnStmt) stmt;
+        if (r.value != null) validate_expr(r.value, csym, m);
+      } else if (stmt is Ir.IfStmt) {
+        var ifs = (Ir.IfStmt) stmt;
+        validate_expr(ifs.condition, csym, m);
+        validate_block(ifs.then_block, csym, m);
+        validate_block(ifs.else_block, csym, m);
+      } else if (stmt is Ir.WhileStmt) {
+        var ws = (Ir.WhileStmt) stmt;
+        validate_expr(ws.condition, csym, m);
+        validate_block(ws.body, csym, m);
+      } else if (stmt is Ir.ForStmt) {
+        var fs = (Ir.ForStmt) stmt;
+        validate_expr(fs.collection, csym, m);
+        validate_block(fs.body, csym, m);
+      } else if (stmt is Ir.CaseStmt) {
+        var cs = (Ir.CaseStmt) stmt;
+        if (cs.subject != null) validate_expr(cs.subject, csym, m);
+        foreach (var br in cs.branches) {
+          validate_block(br.body, csym, m);
+        }
+        validate_block(cs.else_block, csym, m);
+      } else if (stmt is Ir.BeginRescueStmt) {
+        var brs = (Ir.BeginRescueStmt) stmt;
+        validate_block(brs.try_block, csym, m);
+        foreach (var rc in brs.rescues) {
+          validate_block(rc.body, csym, m);
+        }
+        validate_block(brs.ensure_block, csym, m);
+      }
+    }
+
+    public string red   = "\x1b[31m";
+    public string reset = "\x1b[0m"; 
+    public string bold  = "\x1b[1m"; 
+    
+    private void validate_expr (Ir.Expr? expr, ClassSymbol? csym, Ir.MethodDecl? m) throws Error {
+      if (expr == null) return;
+      if (expr is Ir.SuperExpr) {
+        if (csym == null || m == null) {
+          throw new GLib.IOError.INVALID_DATA(@"$(loc_prefix(expr)): R2V compile-error: super called outside of method");
+        }
+        bool is_gobject_ctor = (m.name == "initialize" && csym.decl.is_gobject);
+        bool is_ctor = (m.name == "initialize");
+        bool has_super_method = is_ctor
+          ? (csym.decl.super_class != null)
+          : (csym.decl.super_class != null && find_in_hierarchy(csym, m.name, false) != null);
+        if (!has_super_method) {
+          throw new GLib.IOError.INVALID_DATA(
+            @"$(bold)$(loc_prefix(expr))$(reset): R2V $(bold)$(red)compile-error$(reset): super: no superclass method '$bold$(m.name)$reset' for class '$(csym.decl.name)'"
+          );
+        }
+
+        foreach (var a in ((Ir.SuperExpr) expr).args) {
+          validate_expr(a, csym, m);
+        }
+      } else if (expr is Ir.CallExpr) {
+        var call = (Ir.CallExpr) expr;
+        validate_expr(call.receiver, csym, m);
+        foreach (var a in call.args) {
+          validate_expr(a, csym, m);
+        }
+        if (call.iterator_block != null) {
+          validate_block(call.iterator_block, csym, m);
+        }
+      } else if (expr is Ir.LambdaExpr) {
+        validate_block(((Ir.LambdaExpr) expr).body, csym, m);
+      } else if (expr is Ir.BinaryExpr) {
+        var be = (Ir.BinaryExpr) expr;
+        validate_expr(be.left, csym, m);
+        validate_expr(be.right, csym, m);
+      } else if (expr is Ir.TernaryExpr) {
+        var te = (Ir.TernaryExpr) expr;
+        validate_expr(te.cond, csym, m);
+        validate_expr(te.true_expr, csym, m);
+        validate_expr(te.false_expr, csym, m);
+      }
+    }
+    
 
     private void analyze_all_methods (Gee.List<ClassSymbol> sorted_classes, Gee.List<Ir.MethodDecl> top_methods) throws Error {
       foreach (var gm in top_methods) {
@@ -930,6 +1112,18 @@ namespace Ruby2Vala.Sema {
         if (csym.decl.instance_construct_block != null) {
           analyze_block(csym.decl.instance_construct_block, new Scope(), false);
         }
+
+       foreach (var c in csym.decl.constants) {
+         infer_expr(c.value, new Scope());
+         if (!csym.decl.is_enum) {
+           if (c.explicit_type != null && c.explicit_type.kind != TypeKind.UNKNOWN) {
+             c.value.inferred_type = c.explicit_type.copy();
+           }
+         } else {
+           //stderr.printf(@"ENUM: $(csym.full_name)\n");
+           c.value.inferred_type = new RbType(TypeKind.CLASS, csym.full_name);
+         }
+       }
 
         foreach (var m in csym.decl.methods) {
           if (m.is_constructor) analyze_method(m);
@@ -1101,12 +1295,18 @@ namespace Ruby2Vala.Sema {
       var scope = new Scope();
 
       foreach (var param in m.params) {
+        if (param.is_explicit) {
+          param.rb_type = qualify_rb_type(param.rb_type);
+        }
         if (param.default_value != null) {
           var def_type = infer_expr(param.default_value, scope);
-          param.rb_type = RbType.unify(param.rb_type, def_type);
+          if (!param.is_explicit) {
+            param.rb_type = RbType.unify(param.rb_type, def_type);
+          }
         }
         scope.define_or_unify(param.name, param.rb_type);
       }
+
 
       // 1. Inherit parameter types & return type from ancestor if overriding
       var ancestor = find_ancestor_method(current_class, m.name) ?? find_ancestor_signal(current_class, m.name);
@@ -1193,7 +1393,7 @@ namespace Ruby2Vala.Sema {
                 ret.value.inferred_type.kind != TypeKind.NIL) {
               var loc = (ret.line > 0) ? @"$(current_program.file_path):$(ret.line)" : current_program.file_path;
               throw new GLib.IOError.INVALID_DATA(
-                @"$loc: error: cannot return a value from void method `$(m.name)`"
+                @"$loc: R2V compile-error: cannot return a value from void method `$(m.name)`"
               );
             }
             ret.value.cast_to = null;
@@ -2025,7 +2225,14 @@ namespace Ruby2Vala.Sema {
           }
           propagate_call_args(call, target);
         }
-        call.inferred_type = infered_type ?? (target != null ? target.return_type : RbType.unknown());
+       // var foo = csym.full_name.replace("::", ".");
+       // stderr.printf("NEW: %s\n",foo);
+        call.inferred_type = infered_type ?? (target != null
+          ? target.return_type
+          : ((name == "new" && csym != null)
+              ? new RbType(TypeKind.CLASS, csym.full_name.replace("::", "."))
+              : RbType.unknown()));
+
         rt = call.inferred_type;
         return true;
       }
@@ -2292,12 +2499,42 @@ namespace Ruby2Vala.Sema {
          return vref.inferred_type;
        }
 
-       if (vref.kind == Ir.AssignTargetKind.LOCAL) {
+             if (vref.kind == Ir.AssignTargetKind.LOCAL) {
          vref.inferred_type = scope.lookup_local(vref.name) ?? RbType.unknown();
 
          if (vref.name == "ARGV") vref.inferred_type = RbType.vala_array_of(RbType.string());
 
          if (vref.name == "_rb_progname") vref.inferred_type = RbType.string();
+
+         if (vref.inferred_type.kind == TypeKind.UNKNOWN) {
+           int dot = vref.name.last_index_of(".");
+           if (dot > 0) {
+             var cls_part = vref.name.substring(0, dot);
+             var const_part = vref.name.substring(dot + 1);
+             var target_csym = resolve_class_symbol(cls_part);
+             if (target_csym != null) {
+               if (target_csym.is_enum) {
+                 vref.inferred_type = new RbType(TypeKind.CLASS, target_csym.full_name.replace("::", "."));
+               } else {
+                 foreach (var c in target_csym.decl.constants) {
+                   if (c.name == const_part && c.value != null && c.value.inferred_type.kind != TypeKind.UNKNOWN) {
+                     vref.inferred_type = c.value.inferred_type.copy();
+                     break;
+                   }
+                 }
+               }
+             }
+           } else if (owner_cls != null) {
+             foreach (var c in owner_cls.decl.constants) {
+               if (c.name == vref.name) {
+                 vref.inferred_type = owner_cls.is_enum
+                   ? new RbType(TypeKind.CLASS, owner_cls.full_name.replace("::", "."))
+                   : (c.value != null ? c.value.inferred_type.copy() : RbType.unknown());
+                 break;
+               }
+             }
+           }
+         }
        }
        else if (owner_cls != null) {
          var fname = vref.name.replace("@@", "_s_").replace("@", "_");
@@ -2310,6 +2547,7 @@ namespace Ruby2Vala.Sema {
          }
          vref.inferred_type = ftype ?? RbType.unknown();
        }
+
 
      return vref.inferred_type;
    }
@@ -3085,14 +3323,21 @@ namespace Ruby2Vala.Sema {
         var ns = current_class.decl.namespace_name;
         var q1 = @"$ns.$name";
         if (symtab.classes.has_key (q1)) return symtab.classes[q1];
+        var ns_rb = ns.replace(".", "::");
+        var q1_rb = @"$ns_rb::$name";
+        if (symtab.classes.has_key (q1_rb)) return symtab.classes[q1_rb];
 
         int dot = ns.last_index_of (".");
         while (dot > 0) {
           ns = ns.substring (0, dot);
           var q2 = @"$ns.$name";
           if (symtab.classes.has_key (q2)) return symtab.classes[q2];
+          var ns2_rb = ns.replace(".", "::");
+          var q2_rb = @"$ns2_rb::$name";
+          if (symtab.classes.has_key (q2_rb)) return symtab.classes[q2_rb];
           dot = ns.last_index_of (".");
         }
+
       }
       return null;
     }

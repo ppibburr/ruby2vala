@@ -7,6 +7,7 @@ namespace RubyRuntime {
     public class JsonObject : GLib.Object {
         protected Json.Node? __node;
 
+// @src-line 6 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public JsonObject (Json.Node? node = null) {
             this.__node = null;
             if ((node != null)) {
@@ -15,6 +16,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 16 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public static JsonObject parse (string json_str) throws GLib.Error {
             var parser = new Json.Parser ();
             parser.load_from_data (json_str, -1);
@@ -22,7 +24,8 @@ namespace RubyRuntime {
         }
 
 
-        public new JsonObject? @get (RbValue key) {
+// @src-line 24 "/home/ppibburr/q/src/runtime/JsonObject.rb"
+        public new JsonObject? @get (RubyRuntime.RbValue key) {
             if ((this.__node == null)) {
                 return null;
             }
@@ -51,7 +54,8 @@ namespace RubyRuntime {
         }
 
 
-        public new void @set (RbValue key, RbValue val) {
+// @src-line 51 "/home/ppibburr/q/src/runtime/JsonObject.rb"
+        public new void @set (RubyRuntime.RbValue key, RubyRuntime.RbValue val) {
             if ((this.__node == null)) {
                 if (key.is_int ()) {
                     this.__node = new Json.Node (Json.NodeType.ARRAY);
@@ -112,26 +116,31 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 105 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool is_nil () {
             return ((this.__node == null) || (this.__node.get_node_type () == Json.NodeType.NULL));
         }
 
 
+// @src-line 110 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool is_object () {
             return ((this.__node != null) && (this.__node.get_node_type () == Json.NodeType.OBJECT));
         }
 
 
+// @src-line 115 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool is_array () {
             return ((this.__node != null) && (this.__node.get_node_type () == Json.NodeType.ARRAY));
         }
 
 
+// @src-line 121 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool has_key (string key) {
             return (is_object () && this.__node.get_object ().has_member (key));
         }
 
 
+// @src-line 126 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual Gee.ArrayList<string> keys () {
             var _arr_0 = new Gee.ArrayList<string> ();
             Gee.ArrayList<string> list = _arr_0;
@@ -144,6 +153,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 138 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual int64 length () {
             if (is_array ()) {
                 return ((int64) this.__node.get_array ().get_length ());
@@ -155,11 +165,13 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 145 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual int64 size () {
             return length ();
         }
 
 
+// @src-line 150 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual Gee.ArrayList<JsonObject> to_a () {
             var _arr_1 = new Gee.ArrayList<JsonObject> ();
             Gee.ArrayList<JsonObject> list = _arr_1;
@@ -177,6 +189,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 167 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual int64 to_i () {
             if (((this.__node == null) || (this.__node.get_node_type () != Json.NodeType.VALUE))) {
                 return 0;
@@ -198,6 +211,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 178 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual double to_f () {
             if (((this.__node == null) || (this.__node.get_node_type () != Json.NodeType.VALUE))) {
                 return 0.0;
@@ -216,6 +230,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 189 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual bool to_b () {
             if (is_nil ()) {
                 return false;
@@ -227,6 +242,7 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 198 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual string to_s () {
             if (is_nil ()) {
                 return "nil";
@@ -250,11 +266,13 @@ namespace RubyRuntime {
         }
 
 
+// @src-line 210 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual string to_string () {
             return to_s ();
         }
 
 
+// @src-line 216 "/home/ppibburr/q/src/runtime/JsonObject.rb"
         public virtual string to_json (bool pretty = false) {
             if ((this.__node == null)) {
                 return "null";

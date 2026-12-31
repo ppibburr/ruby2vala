@@ -40,7 +40,8 @@ def sync_meson_sources
     #{glob_list.call("src/codegen/core_call_emitters/*.vala")}
     #{glob_list.call("src/sema/core_inferers/*.vala")}
     #{glob_list.call("src/parser/core_lowerers/*.vala")}
-    #{glob_list.call("src/language_features/*.vala")}
+    #{glob_list.call("src/language_features/*.vala")},
+      'stdlib/ansi.vala'
     )
   MESON
 
@@ -95,6 +96,11 @@ task :emit_r2v do
     backup vala_path
     sh({ "LEAN" => "1" }, R2V_BIN, "emit", rb_path, "-o", vala_path)
   end
+
+  o = "stdlib/ansi.vala"
+  backup o if File.exist?(o)
+
+  sh({ "LEAN" => "1" }, R2V_BIN, "emit", "stdlib/ansi.rb", "-o", o)
 end
 
 desc "Build the ruby2vala compiler binary and shared runtime"
@@ -111,7 +117,8 @@ end
 
 desc "Build core and explicit stdlib shared libraries"
 task :stdlib => [:build] do
-  %w[stdlib/file.rb stdlib/dir.rb stdlib/time.rb stdlib/stringio.rb stdlib/base64.rb stdlib/csv.rb].each do |lib_rb|
+  %w[stdlib/io.rb stdlib/file.rb stdlib/dir.rb stdlib/time.rb stdlib/stringio.rb stdlib/base64.rb stdlib/csv.rb].each do |lib_rb|
+
     backup lib_rb
     build_stdlib_lib(lib_rb)
   end
@@ -275,9 +282,9 @@ def backup o
   t = "backup/#{o}.backup.#{i}"
   
   sh "mkdir -p backup/#{File.dirname(o)}"
-  sh "cp #{o} #{t}"
+  sh "cp #{o} #{t}" if File.exist?(o)
   
-  raise "File contents differ!" if !FileUtils.compare_file(o, t)
+  raise "File contents differ!" if !FileUtils.compare_file(o, t) if File.exist?(o)
 end
 
 `mkdir -p backup/src/`
@@ -340,7 +347,8 @@ task "e" do
   end
   
   t = f.gsub(/\.rb$/, "")
-  sh "build/ruby2vala emit #{f} 1>&2"
+  sh "build/ruby2vala #{f} -o #{t}.rb.vala"
+  puts `cat #{t}.rb.vala`
   sh "build/ruby2vala build #{f} -o #{t}"
   sh t
 end

@@ -2,8 +2,39 @@
 
 package "gio-2.0"
 
-# @gobject
-class IO
+# @namespace Ruby
+# @pre-req RubyRuntime::BasicObject
+module GenericWritable
+  # @param str [String]
+  # @return [Integer]
+  # @throws
+  def write(str); 
+  end
+
+  # @param str [String]
+  # @return [Integer]
+  # @throws
+  def puts(str = ""); 
+  end
+
+  # @throws
+  # @return [void]
+  def flush;
+  end
+
+  # @throws
+  # @return [void]
+  def close; 
+  end
+
+  # @return [Boolean]
+  def closed?;
+  end
+end
+
+class IO < RubyFullObject
+  include GenericWritable
+  
   SEEK_SET = 0
   SEEK_CUR = 1
   SEEK_END = 2

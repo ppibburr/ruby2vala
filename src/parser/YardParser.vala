@@ -13,6 +13,7 @@ namespace Ruby2Vala.Parser {
         protected string _summary;
         public string summary { get { return this._summary; } set { this._summary = value; } }
 
+// @src-line 16 "/home/ppibburr/q/src/parser/YardParser.rb"
         public YardTagInfo (string category, string syntax, string summary) {
             this.category = category;
             this.syntax = syntax;
@@ -49,6 +50,8 @@ namespace Ruby2Vala.Parser {
         protected bool _is_override;
         public bool is_override { get { return this._is_override; } set { this._is_override = value; } }
         public string? namespace_name { get; set; }
+        protected bool _is_enum;
+        public bool is_enum { get { return this._is_enum; } set { this._is_enum = value; } }
         protected bool _is_property;
         public bool is_property { get { return this._is_property; } set { this._is_property = value; } }
         protected bool _is_get;
@@ -71,7 +74,10 @@ namespace Ruby2Vala.Parser {
         public Gee.HashMap<string, Ruby2Vala.RbType> fields { get { return this._fields; } }
         protected bool _is_struct;
         public bool is_struct { get { return this._is_struct; } set { this._is_struct = value; } }
+        protected Gee.ArrayList<string> _throws_types = new Gee.ArrayList<string> ();
+        public Gee.ArrayList<string> throws_types { get { return this._throws_types; } set { this._throws_types = value; } }
 
+// @src-line 86 "/home/ppibburr/q/src/parser/YardParser.rb"
         public YardMeta () {
             this._params = new Gee.HashMap<string, Ruby2Vala.RbType> ();
             this._param_dirs = new Gee.HashMap<string, Ruby2Vala.Ir.ParamDirection> ();
@@ -81,6 +87,8 @@ namespace Ruby2Vala.Parser {
             this._yield_params = _arr_1;
             var _arr_2 = new Gee.ArrayList<string> ();
             this._prerequisites = _arr_2;
+            var _arr_3 = new Gee.ArrayList<string> ();
+            this.throws_types = _arr_3;
             this.is_gobject = false;
             this.is_abstract = false;
             this.is_signal = false;
@@ -92,15 +100,17 @@ namespace Ruby2Vala.Parser {
             this.is_async = false;
             this.is_struct = false;
             this.is_extern = false;
-            var _arr_3 = new Gee.ArrayList<string> ();
-            this._included_names = _arr_3;
+            this.is_enum = false;
+            var _arr_4 = new Gee.ArrayList<string> ();
+            this._included_names = _arr_4;
             this._fields = new Gee.HashMap<string, Ruby2Vala.RbType> ();
         }
 
 
+// @src-line 117 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static Gee.ArrayList<YardTagInfo> registered_tags () {
-            var _arr_4 = new Gee.ArrayList<YardTagInfo> ();
-            Gee.ArrayList<YardTagInfo> tags = _arr_4;
+            var _arr_5 = new Gee.ArrayList<YardTagInfo> ();
+            Gee.ArrayList<YardTagInfo> tags = _arr_5;
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @param name [Type]", "Declares parameter type (`in` default)"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @param out name [Type]", "Declares Vala `out` parameter direction"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @param ref name [Type]", "Declares Vala `ref` parameter direction"));
@@ -109,6 +119,7 @@ namespace Ruby2Vala.Parser {
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @field name [Type]", "Declares struct or class field type"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @generic [T, U]", "Declares generic type parameters on class or method"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @yield [A, B] -> Ret", "Declares block parameter types and return type"));
+            tags.add (new Ruby2Vala.Parser.YardTagInfo ("Types & Signatures", "# @throws [ErrorType]", "Marks a method or abstract interface method as `throws ErrorType` (defaults to `GLib.Error`)"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @namespace Foo::Bar", "Wraps declarations in Vala `namespace Foo.Bar`"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @gobject", "Inherits class from `GLib.Object`"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @struct", "Emits `class` (or `Struct.new`) as a Vala value `struct`"));
@@ -117,6 +128,7 @@ namespace Ruby2Vala.Parser {
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @pre-req TypeA, TypeB", "Declares interface prerequisites (`: TypeA, TypeB`)"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @include ModA, ModB", "Includes Vala interfaces in comment-only class decls"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @parent BaseClass", "Sets superclass in comment-only class decls"));
+            tags.add (new Ruby2Vala.Parser.YardTagInfo ("Classes & Structs", "# @enum", "Emits `class` as a Vala `enum` from constant members"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Properties & Signals", "# @property", "Emits method or attr as a GObject property"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Properties & Signals", "# @get / # @set", "Emits custom GObject property getter or setter"));
             tags.add (new Ruby2Vala.Parser.YardTagInfo ("Properties & Signals", "# @signal", "Emits method declaration as a GObject `signal`"));
@@ -131,9 +143,10 @@ namespace Ruby2Vala.Parser {
         }
 
 
+// @src-line 165 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static string format_tags_help () {
-            var _arr_5 = new Gee.ArrayList<string> ();
-            Gee.ArrayList<string> lines = _arr_5;
+            var _arr_6 = new Gee.ArrayList<string> ();
+            Gee.ArrayList<string> lines = _arr_6;
             lines.add ("Ruby2Vala Supported YARD Tags:");
             lines.add ("");
             var current_cat = "";
@@ -157,12 +170,13 @@ namespace Ruby2Vala.Parser {
             lines.add ("Type Syntax Examples:");
             lines.add ("  Integer, Float, Boolean, String, Dynamic, void, CInt, SizeT, UInt8");
             lines.add ("  String? (nullable), Array<String>, Hash<String, Integer>, UInt8[]");
-            var _jsb_6 = new GLib.StringBuilder ();
-            for (int _ji_7 = 0; _ji_7 < lines.size; _ji_7++) { if (_ji_7 > 0) _jsb_6.append ("\n"); _jsb_6.append (lines.get (_ji_7)); }
-            return _jsb_6.str;
+            var _jsb_7 = new GLib.StringBuilder ();
+            for (int _ji_8 = 0; _ji_8 < lines.size; _ji_8++) { if (_ji_8 > 0) _jsb_7.append ("\n"); _jsb_7.append (lines.get (_ji_8)); }
+            return _jsb_7.str;
         }
 
 
+// @src-line 195 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static YardMeta parse_comments (Gee.ArrayList<string> lines) {
             var meta = new Ruby2Vala.Parser.YardMeta ();
             int64 i = 0;
@@ -309,53 +323,79 @@ namespace Ruby2Vala.Parser {
                                                                                 }
                                                                                   meta.method_decl_name = ((string?) (mname));
                                                                             } else {
-                                                                                if (((line == "@abstract") || line.has_prefix ("@abstract "))) {
-                                                                                      meta.is_abstract = true;
-                                                                                } else {
-                                                                                    if (((line == "@extern") || line.has_prefix ("@extern "))) {
-                                                                                          meta.is_extern = true;
+                                                                                if (((((line == "@throws") || line.has_prefix ("@throws ")) || (line == "@raise")) || line.has_prefix ("@raise "))) {
+                                                                                    int64? sp = RubyRuntime.string_index (line, " ");
+                                                                                    if ((sp != null)) {
+                                                                                        var rest = line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ();
+                                                                                        var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest);
+                                                                                        var raw_list = ((tstr != null) ? tstr : rest);
+                                                                                        var tparts = new Gee.ArrayList<string>.wrap (raw_list.split (","));
+                                                                                        int64 t_idx = 0;
+                                                                                        while ((t_idx < ((int64) tparts.size))) {
+                                                                                            var clean = RubyRuntime.list_at (tparts, t_idx).strip ().replace ("::", ".");
+                                                                                            if (((((int64) clean.length) > 0) && (!(meta.throws_types.contains (clean))))) {
+                                                                                                meta.throws_types.add (clean);
+                                                                                            }
+                                                                                            t_idx += 1;
+                                                                                        }
                                                                                     } else {
-                                                                                        if (line.has_prefix ("@class ")) {
-                                                                                              meta.class_decl_name = ((string?) (line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ()));
+                                                                                        if ((!(meta.throws_types.contains ("GLib.Error")))) {
+                                                                                            meta.throws_types.add ("GLib.Error");
+                                                                                        }
+                                                                                    }
+                                                                                } else {
+                                                                                    if (((line == "@abstract") || line.has_prefix ("@abstract "))) {
+                                                                                          meta.is_abstract = true;
+                                                                                    } else {
+                                                                                        if (((line == "@extern") || line.has_prefix ("@extern "))) {
+                                                                                              meta.is_extern = true;
                                                                                         } else {
-                                                                                            if ((line.has_prefix ("@iface ") || line.has_prefix ("@interface "))) {
-                                                                                                int64? sp = RubyRuntime.string_index (line, " ");
-                                                                                                if ((sp != null)) {
-                                                                                                      meta.iface_decl_name = ((string?) (line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ()));
-                                                                                                }
+                                                                                            if (line.has_prefix ("@class ")) {
+                                                                                                  meta.class_decl_name = ((string?) (line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ()));
                                                                                             } else {
-                                                                                                if ((line == "@struct")) {
-                                                                                                      meta.is_struct = true;
+                                                                                                if ((line.has_prefix ("@iface ") || line.has_prefix ("@interface "))) {
+                                                                                                    int64? sp = RubyRuntime.string_index (line, " ");
+                                                                                                    if ((sp != null)) {
+                                                                                                          meta.iface_decl_name = ((string?) (line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ()));
+                                                                                                    }
                                                                                                 } else {
-                                                                                                    if (line.has_prefix ("@struct ")) {
-                                                                                                          meta.struct_decl_name = ((string?) (line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ()));
+                                                                                                    if ((line == "@struct")) {
+                                                                                                          meta.is_struct = true;
                                                                                                     } else {
-                                                                                                        if (line.has_prefix ("@parent ")) {
-                                                                                                              meta.parent_name = ((string?) (line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ().replace ("::", ".")));
+                                                                                                        if (line.has_prefix ("@struct ")) {
+                                                                                                              meta.struct_decl_name = ((string?) (line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ()));
                                                                                                         } else {
-                                                                                                            if ((line.has_prefix ("@includes ") || line.has_prefix ("@include "))) {
-                                                                                                                int64? sp = RubyRuntime.string_index (line, " ");
-                                                                                                                if ((sp != null)) {
-                                                                                                                    var rest = line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ();
-                                                                                                                    var iparts = new Gee.ArrayList<string>.wrap (rest.split (","));
-                                                                                                                    int64 i_idx = 0;
-                                                                                                                    while ((i_idx < ((int64) iparts.size))) {
-                                                                                                                        var clean = RubyRuntime.list_at (iparts, i_idx).strip ().replace ("::", ".");
-                                                                                                                        if (((((int64) clean.length) > 0) && (!(meta.included_names.contains (clean))))) {
-                                                                                                                            meta.included_names.add (clean);
-                                                                                                                        }
-                                                                                                                        i_idx += 1;
-                                                                                                                    }
-                                                                                                                }
+                                                                                                            if (((line == "@enum") || line.has_prefix ("@enum "))) {
+                                                                                                                  meta.is_enum = true;
                                                                                                             } else {
-                                                                                                                if (line.has_prefix ("@field ")) {
-                                                                                                                    var rest = line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ();
-                                                                                                                    int64? sp = RubyRuntime.string_index (rest, " ");
-                                                                                                                    if (((sp != null) && (sp != null && sp > 0))) {
-                                                                                                                        var fname = rest.substring ((long) (0), (long) (sp)).strip ();
-                                                                                                                        var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest.substring ((long) ((sp + 1)), (long) (((((int64) rest.length) - sp) - 1))));
-                                                                                                                        if ((tstr != null)) {
-                                                                                                                            meta.fields.set (fname, Ruby2Vala.Parser.YardMeta.parse_type (((string) (tstr))));
+                                                                                                                if (line.has_prefix ("@parent ")) {
+                                                                                                                      meta.parent_name = ((string?) (line.substring ((long) (8), (long) ((((int64) line.length) - 8))).strip ().replace ("::", ".")));
+                                                                                                                } else {
+                                                                                                                    if ((line.has_prefix ("@includes ") || line.has_prefix ("@include "))) {
+                                                                                                                        int64? sp = RubyRuntime.string_index (line, " ");
+                                                                                                                        if ((sp != null)) {
+                                                                                                                            var rest = line.substring ((long) ((sp + 1)), (long) (((((int64) line.length) - sp) - 1))).strip ();
+                                                                                                                            var iparts = new Gee.ArrayList<string>.wrap (rest.split (","));
+                                                                                                                            int64 i_idx = 0;
+                                                                                                                            while ((i_idx < ((int64) iparts.size))) {
+                                                                                                                                var clean = RubyRuntime.list_at (iparts, i_idx).strip ().replace ("::", ".");
+                                                                                                                                if (((((int64) clean.length) > 0) && (!(meta.included_names.contains (clean))))) {
+                                                                                                                                    meta.included_names.add (clean);
+                                                                                                                                }
+                                                                                                                                i_idx += 1;
+                                                                                                                            }
+                                                                                                                        }
+                                                                                                                    } else {
+                                                                                                                        if (line.has_prefix ("@field ")) {
+                                                                                                                            var rest = line.substring ((long) (7), (long) ((((int64) line.length) - 7))).strip ();
+                                                                                                                            int64? sp = RubyRuntime.string_index (rest, " ");
+                                                                                                                            if (((sp != null) && (sp != null && sp > 0))) {
+                                                                                                                                var fname = rest.substring ((long) (0), (long) (sp)).strip ();
+                                                                                                                                var tstr = Ruby2Vala.Parser.YardMeta.extract_bracket_type (rest.substring ((long) ((sp + 1)), (long) (((((int64) rest.length) - sp) - 1))));
+                                                                                                                                if ((tstr != null)) {
+                                                                                                                                    meta.fields.set (fname, Ruby2Vala.Parser.YardMeta.parse_type (((string) (tstr))));
+                                                                                                                                }
+                                                                                                                            }
                                                                                                                         }
                                                                                                                     }
                                                                                                                 }
@@ -388,6 +428,7 @@ namespace Ruby2Vala.Parser {
         }
 
 
+// @src-line 420 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static string? extract_bracket_type (string s) {
             int64? start_idx = RubyRuntime.string_index (s, "[");
             int64? end_idx = ((int64) s.last_index_of ("]"));
@@ -398,6 +439,7 @@ namespace Ruby2Vala.Parser {
         }
 
 
+// @src-line 431 "/home/ppibburr/q/src/parser/YardParser.rb"
         public static Ruby2Vala.RbType parse_type (string raw_type) {
             var t = raw_type.strip ();
             var nullable = false;
@@ -438,16 +480,16 @@ namespace Ruby2Vala.Parser {
                     } else {
                         var cls_name = base_name.replace ("::", ".");
                         var gparts = new Gee.ArrayList<string>.wrap (inner.split (","));
-                        var _arr_8 = new Gee.ArrayList<string> ();
-                        Gee.ArrayList<string> mapped = _arr_8;
+                        var _arr_9 = new Gee.ArrayList<string> ();
+                        Gee.ArrayList<string> mapped = _arr_9;
                         int64 g_idx = 0;
                         while ((g_idx < ((int64) gparts.size))) {
                             mapped.add (Ruby2Vala.Parser.YardMeta.parse_type (RubyRuntime.list_at (gparts, g_idx).strip ()).to_generic_arg ());
                             g_idx += 1;
                         }
-                        var _jsb_9 = new GLib.StringBuilder ();
-                        for (int _ji_10 = 0; _ji_10 < mapped.size; _ji_10++) { if (_ji_10 > 0) _jsb_9.append (", "); _jsb_9.append (mapped.get (_ji_10)); }
-                        var res = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ((cls_name + "<" + _jsb_9.str + ">"))));
+                        var _jsb_10 = new GLib.StringBuilder ();
+                        for (int _ji_11 = 0; _ji_11 < mapped.size; _ji_11++) { if (_ji_11 > 0) _jsb_10.append (", "); _jsb_10.append (mapped.get (_ji_11)); }
+                        var res = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ((cls_name + "<" + _jsb_10.str + ">"))));
                           res.is_nullable = nullable;
                         return res;
                     }
@@ -460,54 +502,54 @@ namespace Ruby2Vala.Parser {
                 return res;
             }
             Ruby2Vala.RbType result = Ruby2Vala.RbType.unknown ();
-            var _case_11 = t;
-            if ((_case_11 == "CInt")) {
+            var _case_12 = t;
+            if ((_case_12 == "CInt")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("int")), nullable);
-            } else if ((_case_11 == "CUInt")) {
+            } else if ((_case_12 == "CUInt")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint")), nullable);
-            } else if ((_case_11 == "Int8")) {
+            } else if ((_case_12 == "Int8")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("int8")), nullable);
-            } else if ((_case_11 == "Int16")) {
+            } else if ((_case_12 == "Int16")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("int16")), nullable);
-            } else if ((_case_11 == "Int32")) {
+            } else if ((_case_12 == "Int32")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("int32")), nullable);
-            } else if ((_case_11 == "UInt8")) {
+            } else if ((_case_12 == "UInt8")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint8")), nullable);
-            } else if ((_case_11 == "UInt16")) {
+            } else if ((_case_12 == "UInt16")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint16")), nullable);
-            } else if ((_case_11 == "UInt32")) {
+            } else if ((_case_12 == "UInt32")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint32")), nullable);
-            } else if ((_case_11 == "UInt64")) {
+            } else if ((_case_12 == "UInt64")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uint64")), nullable);
-            } else if ((_case_11 == "Long")) {
+            } else if ((_case_12 == "Long")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("long")), nullable);
-            } else if ((_case_11 == "ULong")) {
+            } else if ((_case_12 == "ULong")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("ulong")), nullable);
-            } else if ((_case_11 == "SizeT")) {
+            } else if ((_case_12 == "SizeT")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("size_t")), nullable);
-            } else if ((_case_11 == "SSizeT")) {
+            } else if ((_case_12 == "SSizeT")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("ssize_t")), nullable);
-            } else if ((_case_11 == "Char")) {
+            } else if ((_case_12 == "Char")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("char")), nullable);
-            } else if ((_case_11 == "UChar")) {
+            } else if ((_case_12 == "UChar")) {
                 return new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) ("uchar")), nullable);
-            } else if ((_case_11 == "Int64") || (_case_11 == "Integer") || (_case_11 == "Int")) {
+            } else if ((_case_12 == "Int64") || (_case_12 == "Integer") || (_case_12 == "Int")) {
                 result = Ruby2Vala.RbType.@int64 ();
-            } else if ((_case_11 == "int") || (_case_11 == "GInt")) {
+            } else if ((_case_12 == "int") || (_case_12 == "GInt")) {
                 result = Ruby2Vala.RbType.int_t ();
-            } else if ((_case_11 == "Float") || (_case_11 == "Double")) {
+            } else if ((_case_12 == "Float") || (_case_12 == "Double")) {
                 result = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.FLOAT);
-            } else if ((_case_11 == "Boolean") || (_case_11 == "Bool")) {
+            } else if ((_case_12 == "Boolean") || (_case_12 == "Bool")) {
                 result = Ruby2Vala.RbType.@bool ();
-            } else if ((_case_11 == "String")) {
+            } else if ((_case_12 == "String")) {
                 result = Ruby2Vala.RbType.@string ();
-            } else if ((_case_11 == "void") || (_case_11 == "Void")) {
+            } else if ((_case_12 == "void") || (_case_12 == "Void")) {
                 result = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.VOID);
-            } else if ((_case_11 == "Dynamic") || (_case_11 == "Object")) {
+            } else if ((_case_12 == "Dynamic") || (_case_12 == "Object")) {
                 result = Ruby2Vala.RbType.dyn ();
-            } else if ((_case_11 == "Array")) {
+            } else if ((_case_12 == "Array")) {
                 result = Ruby2Vala.RbType.array_of (Ruby2Vala.RbType.dyn ());
-            } else if ((_case_11 == "Hash")) {
+            } else if ((_case_12 == "Hash")) {
                 result = Ruby2Vala.RbType.hash_of (Ruby2Vala.RbType.@string (), Ruby2Vala.RbType.dyn ());
             } else {
                 result = new Ruby2Vala.RbType (Ruby2Vala.TypeKind.CLASS, ((string?) (t.replace ("::", "."))));

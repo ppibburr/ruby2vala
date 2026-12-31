@@ -1,6 +1,81 @@
 package "posix"
 package "src/ast/RbType.vala"
 package "src/ast/IrNodes.vala"
+package "stdlib/ansi.vala"
+
+class CompileError
+  # @param vala_code [String]
+  # @param vala_line [Integer]
+  # @return [Array<String>]
+  def self.resolve_src_line(vala_code, vala_line)
+    vlines = vala_code.split("\n")
+    idx = vala_line - 1
+    idx = vlines.length - 1 if idx >= vlines.length
+    while idx >= 0
+      ln = vlines[idx].strip
+      if ln =~ /^\/\/ @src-line ([0-9]+) "(.*)"$/
+        return [$2, $1]
+      end
+      idx -= 1
+    end
+    return ["", ""]
+  end
+
+  # @param stage [String]
+  # @param raw_msg [String]
+  # @param vala_code [String?]
+  # @return [String]
+  def self.format(stage, raw_msg, vala_code = nil)
+    file = ""
+    line_num = 0
+    reason = raw_msg.strip
+    err = " error "
+
+    if reason =~ /^(.*?\.rb):(.*?):([0-9]+):\s*(.*)$/
+      file = $1
+      err = " #{$2} "
+      line_num = $3.to_i
+      reason = $4
+    elsif reason =~ /^.*?\/rb2v_[^:]+\.vala:([0-9]+)\.[0-9]+-[0-9]+\.[0-9]+:\s*error:\s*([^\n]*)/
+      v_line = $1.to_i
+      reason = $2
+
+      if vala_code != nil
+        mapped = resolve_src_line(vala_code, v_line)
+        if mapped[0].length > 0
+          file = mapped[0]
+          line_num = mapped[1].to_i
+        end
+      end
+    end
+
+    msg = Ruby::Ansi::AnsiString.new
+    msg.invert(" R2V ") << " "
+    msg.cell(err, :blue, :red) << " "
+
+    if file.length > 0 && line_num > 0
+      msg.bold("#{file}:#{line_num}") << " "
+    end
+
+    msg.cell("[#{stage}]", :cyan) << " #{reason}\n"
+
+    if file.length > 0 && line_num > 0 && GLib::FileUtils.test(file, GLib::FileTest::IS_REGULAR)
+      src = ""
+      GLib::FileUtils.get_contents(file, src)
+
+      slines = src.split("\n")
+
+      if line_num - 1 >= 0 && line_num - 1 < slines.length
+        bad_line = slines[line_num - 1]
+        msg << "  "
+        msg.cell("#{line_num} |", Ruby::Ansi::Color::YELLOW) << " #{bad_line}\n"
+      end
+    end
+
+    return msg.to_s
+  end
+end
+
 
 class R2V
   # @return [String?]
@@ -227,6 +302,7 @@ class R2V
     end
   end
 
+  # @throws GLib.Error
   # @return [Ruby2Vala.Ir.Program]
   def load_and_parse
     @project_loader.load_core = !@lean_mode && !@is_lib
@@ -241,6 +317,7 @@ class R2V
     return program
   end
 
+  # @throws GLib.Error
   # @param program [Ruby2Vala.Ir.Program]
   # @return [String]
   def transpile(program)
@@ -251,6 +328,7 @@ class R2V
     analyzer.analyze(program)
 
     emitter = Ruby2Vala::Codegen::ValaEmitter.new(symtab)
+    emitter.emit_line_directives = true#!@lean_mode
     return emitter.emit(program)
   end
 
@@ -413,6 +491,9 @@ class R2V
 
     if exit_status != 0
       GLib.printerr("#{stde}\n") if stde
+      
+      puts CompileError.format("valac", stde, vala_code)
+      
       GLib.printerr("valac compilation failed.\n")
       GLib::Process.exit(1)
     end
@@ -519,7 +600,7 @@ class R2V
     begin
       program = load_and_parse
       
-            if @is_lib && @input_path != nil
+      if @is_lib && @input_path != nil
         stem = get_file_stem(@input_path)
         out_dir = (@output_path != nil && @output_path.end_with?("/")) ? @output_path : "stdlib"
         ["#{stem}.vapi", "#{stem}.rbs", "r2v_#{stem}.h", "#{stem}.h", "lib#{stem}.so", "#{stem}.so"].each do |fname|
@@ -558,8 +639,9 @@ class R2V
 
       Ruby2Vala.debug(Ruby2Vala.debug_level, "R2V", "Built #{target_out}\n")
     rescue => e
-      GLib.printerr("Error: #{e.message}\n")
-      GLib::Process.exit(1)
+      puts CompileError.format("r2v", e.message)
+      
+      Process.exit(1);
     end
   end
 end

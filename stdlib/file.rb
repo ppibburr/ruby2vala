@@ -1,6 +1,6 @@
 # @namespace Ruby
 
-require_relative "io"
+require "io"
 package "gio-2.0"
 
 # @delegate FileBlockHandler
@@ -100,7 +100,7 @@ class File < IO
   # @param size [Integer]
   # @return [Integer]
   def truncate(size)
-    raise IOError, "closed stream" if @closed
+    raise IOError, "closed stream" if closed?
     flush
     sk = get_seekable
     if sk != nil

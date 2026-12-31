@@ -40,6 +40,13 @@ namespace Ruby2Vala.Sema {
          ctx.stop(call.inferred_type);
          return;
        }
+       
+       if (call.method_name == "<<" && call.args.size == 1) {
+         call.inferred_type = RbType.string();
+         ctx.stop(call.inferred_type);
+         return;
+       }
+
 
 
         if (call.method_name == "[]") {

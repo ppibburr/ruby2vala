@@ -53,7 +53,7 @@ class YardMeta < GLib::Object
   attr_accessor :is_override
   # @type [String?]
   attr_accessor :namespace_name
- 
+  attr_accessor :is_enum
   # @type [Boolean]
   attr_accessor :is_property
   # @type [Boolean]
@@ -80,8 +80,8 @@ class YardMeta < GLib::Object
   attr_reader :fields
   # @type [Boolean]
   attr_accessor :is_struct
-
-  
+  # @type [Array<String>]
+  attr_accessor :throws_types
 
   def initialize
      # @type [Gee.HashMap<String, Ruby2Vala.RbType>]
@@ -93,6 +93,7 @@ class YardMeta < GLib::Object
     @generic_params = []
     @yield_params   = []
     @prerequisites  = []
+    @throws_types   = []
     @is_gobject  = false
     @is_abstract = false
     @is_signal   = false
@@ -104,6 +105,8 @@ class YardMeta < GLib::Object
     @is_async  = false
     @is_struct = false
     @is_extern = false
+    @is_enum   = false
+    
     
     @included_names = []
     # @type [Gee.HashMap<String, Ruby2Vala.RbType>]
@@ -124,6 +127,8 @@ class YardMeta < GLib::Object
     tags << YardTagInfo.new("Types & Signatures", "# @field name [Type]", "Declares struct or class field type")
     tags << YardTagInfo.new("Types & Signatures", "# @generic [T, U]", "Declares generic type parameters on class or method")
     tags << YardTagInfo.new("Types & Signatures", "# @yield [A, B] -> Ret", "Declares block parameter types and return type")
+    tags << YardTagInfo.new("Types & Signatures", "# @throws [ErrorType]", "Marks a method or abstract interface method as `throws ErrorType` (defaults to `GLib.Error`)")
+
 
     # Classes, Modules & Structs
     tags << YardTagInfo.new("Classes & Structs", "# @namespace Foo::Bar", "Wraps declarations in Vala `namespace Foo.Bar`")
@@ -134,6 +139,8 @@ class YardMeta < GLib::Object
     tags << YardTagInfo.new("Classes & Structs", "# @pre-req TypeA, TypeB", "Declares interface prerequisites (`: TypeA, TypeB`)")
     tags << YardTagInfo.new("Classes & Structs", "# @include ModA, ModB", "Includes Vala interfaces in comment-only class decls")
     tags << YardTagInfo.new("Classes & Structs", "# @parent BaseClass", "Sets superclass in comment-only class decls")
+    tags << YardTagInfo.new("Classes & Structs", "# @enum", "Emits `class` as a Vala `enum` from constant members")
+
 
     # Properties & Signals
     tags << YardTagInfo.new("Properties & Signals", "# @property", "Emits method or attr as a GObject property")
@@ -336,7 +343,23 @@ class YardMeta < GLib::Object
         end
       
         meta.method_decl_name = mname
-      
+      elsif line == "@throws" || line.start_with?("@throws ") || line == "@raise" || line.start_with?("@raise ")
+       sp = line.index(" ")
+       if sp != nil
+         rest = line[sp + 1, line.length - sp - 1].strip
+         tstr = YardMeta.extract_bracket_type(rest)
+         raw_list = tstr != nil ? tstr : rest
+         tparts = raw_list.split(",")
+         t_idx = 0
+         while t_idx < tparts.length
+           clean = tparts[t_idx].strip.gsub("::", ".")
+           meta.throws_types << clean if clean.length > 0 && !meta.throws_types.contains(clean)
+           t_idx += 1
+         end
+       else
+         meta.throws_types << "GLib.Error" if !meta.throws_types.contains("GLib.Error")
+       end
+
       elsif line == "@abstract" || line.start_with?("@abstract ")
         meta.is_abstract = true
       
@@ -353,6 +376,9 @@ class YardMeta < GLib::Object
         meta.is_struct = true
       elsif line.start_with?("@struct ")
         meta.struct_decl_name = line[8, line.length - 8].strip
+      elsif line == "@enum" || line.start_with?("@enum ")
+        meta.is_enum = true
+
       elsif line.start_with?("@parent ")
         meta.parent_name = line[8, line.length - 8].strip.gsub("::", ".")
         

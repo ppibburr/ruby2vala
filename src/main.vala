@@ -3,6 +3,82 @@ using Gee;
 using RubyRuntime;
 
 
+public class CompileError {
+// @src-line 10 "/home/ppibburr/q/src/main.rb"
+    public static Gee.ArrayList<string> resolve_src_line (string vala_code, int64 vala_line) {
+        var vlines = new Gee.ArrayList<string>.wrap (vala_code.split ("\n"));
+        int64 idx = (vala_line - 1);
+        if ((idx >= ((int64) vlines.size))) {
+            idx = (((int64) vlines.size) - 1);
+        }
+        while ((idx >= 0)) {
+            var ln = RubyRuntime.list_at (vlines, idx).strip ();
+            GLib.MatchInfo _match_0;
+            if ((RubyRuntime.regex_match_index (new GLib.Regex ("^// @src-line ([0-9]+) \"(.*)\"$", 0), ln, out _match_0) != null)) {
+                var _arr_0 = new Gee.ArrayList<string?> ();
+                _arr_0.add (_match_0.fetch (2));
+                _arr_0.add (_match_0.fetch (1));
+                return _arr_0;
+            }
+            idx -= 1;
+        }
+        var _arr_1 = new Gee.ArrayList<string> ();
+        _arr_1.add ("");
+        _arr_1.add ("");
+        return _arr_1;
+    }
+
+
+// @src-line 28 "/home/ppibburr/q/src/main.rb"
+    public static string format (string stage, string raw_msg, string? vala_code = null) throws GLib.Error {
+        var file = "";
+        int64 line_num = 0;
+        var reason = raw_msg.strip ();
+        var err = " error ";
+        GLib.MatchInfo _match_1;
+        if ((RubyRuntime.regex_match_index (new GLib.Regex ("^(.*?\\.rb):(.*?):([0-9]+):\\s*(.*)$", 0), reason, out _match_1) != null)) {
+            file = _match_1.fetch (1);
+            err = (" " + (_match_1.fetch (2) ?? "nil") + " ");
+            line_num = int64.parse (_match_1.fetch (3));
+            reason = _match_1.fetch (4);
+        } else {
+            GLib.MatchInfo _match_2;
+            if ((RubyRuntime.regex_match_index (new GLib.Regex ("^.*?/rb2v_[^:]+\\.vala:([0-9]+)\\.[0-9]+-[0-9]+\\.[0-9]+:\\s*error:\\s*([^\\n]*)", 0), reason, out _match_2) != null)) {
+                int64 v_line = int64.parse (_match_2.fetch (1));
+                reason = _match_2.fetch (2);
+                if ((vala_code != null)) {
+                    var mapped = resolve_src_line (((string) (vala_code)), v_line);
+                    if ((((int64) mapped.get ((int) (0)).length) > 0)) {
+                        file = mapped.get ((int) (0));
+                        line_num = int64.parse (mapped.get ((int) (1)));
+                    }
+                }
+            }
+        }
+        var msg = new Ruby.Ansi.AnsiString ();
+        msg.invert (" R2V ")._op_shl (" ");
+        msg.cell (err, Ruby.Ansi.Color.BLUE, Ruby.Ansi.Color.RED)._op_shl (" ");
+        if (((((int64) file.length) > 0) && (line_num > 0))) {
+            msg.bold (((file ?? "nil") + ":" + (line_num).to_string ()))._op_shl (" ");
+        }
+        msg.cell (("[" + stage + "]"), Ruby.Ansi.Color.CYAN)._op_shl ((" " + (reason ?? "nil") + "\n"));
+        if ((((((int64) file.length) > 0) && (line_num > 0)) && GLib.FileUtils.test (((string) (file)), GLib.FileTest.IS_REGULAR))) {
+            var src = "";
+            int64 _out_2;
+            GLib.FileUtils.get_contents (((string) (file)), out src, out _out_2);
+            var slines = new Gee.ArrayList<string>.wrap (src.split ("\n"));
+            if ((((line_num - 1) >= 0) && ((line_num - 1) < ((int64) slines.size)))) {
+                var bad_line = RubyRuntime.list_at (slines, (line_num - 1));
+                msg._op_shl ("  ");
+                msg.cell (((line_num).to_string () + " |"), Ruby.Ansi.Color.YELLOW)._op_shl ((" " + bad_line + "\n"));
+            }
+        }
+        return msg.to_s ();
+    }
+
+
+}
+
 public class R2V {
     protected Gee.ArrayList<string> _include_dirs;
     protected Gee.ArrayList<string> _runtime_args;
@@ -14,6 +90,7 @@ public class R2V {
     protected bool _is_lib;
     protected Ruby2Vala.Parser.ProjectLoader _project_loader;
 
+// @src-line 82 "/home/ppibburr/q/src/main.rb"
     public virtual string? find_shared_runtime_so () {
         var local_so = GLib.Path.build_filename (GLib.Environment.get_current_dir (), "stdlib", "libruby_runtime.so");
         var local_vapi = GLib.Path.build_filename (GLib.Environment.get_current_dir (), "stdlib", "ruby_runtime.vapi");
@@ -27,24 +104,26 @@ public class R2V {
     }
 
 
+// @src-line 101 "/home/ppibburr/q/src/main.rb"
     public virtual Gee.ArrayList<string> find_runtime_vala () {
         if (GLib.FileUtils.test ("src/runtime/RbValue.vala", GLib.FileTest.IS_REGULAR)) {
-            var _arr_0 = new Gee.ArrayList<string> ();
-            _arr_0.add ("src/runtime/RbValue.vala");
-            _arr_0.add ("src/runtime/RubyRuntime.vala");
-            _arr_0.add ("src/runtime/JsonObject.vala");
-            _arr_0.add ("src/runtime/OptionParser.vala");
-            return _arr_0;
+            var _arr_3 = new Gee.ArrayList<string> ();
+            _arr_3.add ("src/runtime/RbValue.vala");
+            _arr_3.add ("src/runtime/RubyRuntime.vala");
+            _arr_3.add ("src/runtime/JsonObject.vala");
+            _arr_3.add ("src/runtime/OptionParser.vala");
+            return _arr_3;
         }
-        var _arr_1 = new Gee.ArrayList<string> ();
-        _arr_1.add ("/usr/local/share/ruby2vala/RbValue.vala");
-        _arr_1.add ("/usr/local/share/ruby2vala/RubyRuntime.vala");
-        _arr_1.add ("/usr/local/share/ruby2vala/JsonObject.vala");
-        _arr_1.add ("/usr/local/share/ruby2vala/OptionParser.vala");
-        return _arr_1;
+        var _arr_4 = new Gee.ArrayList<string> ();
+        _arr_4.add ("/usr/local/share/ruby2vala/RbValue.vala");
+        _arr_4.add ("/usr/local/share/ruby2vala/RubyRuntime.vala");
+        _arr_4.add ("/usr/local/share/ruby2vala/JsonObject.vala");
+        _arr_4.add ("/usr/local/share/ruby2vala/OptionParser.vala");
+        return _arr_4;
     }
 
 
+// @src-line 119 "/home/ppibburr/q/src/main.rb"
     public virtual string resolve_extension_dir () {
         var ext_env = GLib.Environment.get_variable ("GI_EXTENSION_PATH");
         if (((ext_env != null) && (((int64) ext_env.length) > 0))) {
@@ -61,6 +140,7 @@ public class R2V {
     }
 
 
+// @src-line 134 "/home/ppibburr/q/src/main.rb"
     public virtual string get_file_stem (string path) {
         var base_name = GLib.Path.get_basename (path);
         int64? dot = ((int64) base_name.last_index_of ("."));
@@ -68,6 +148,7 @@ public class R2V {
     }
 
 
+// @src-line 140 "/home/ppibburr/q/src/main.rb"
     public virtual void init_r2v () {
         Ruby2Vala.Sema.VapiLoader.init ();
         new Ruby2Vala.CastLanguageFeature ();
@@ -93,11 +174,12 @@ public class R2V {
     }
 
 
+// @src-line 171 "/home/ppibburr/q/src/main.rb"
     public R2V () {
-        var _arr_2 = new Gee.ArrayList<string> ();
-        this._include_dirs = _arr_2;
-        var _arr_3 = new Gee.ArrayList<string> ();
-        this._runtime_args = _arr_3;
+        var _arr_5 = new Gee.ArrayList<string> ();
+        this._include_dirs = _arr_5;
+        var _arr_6 = new Gee.ArrayList<string> ();
+        this._runtime_args = _arr_6;
         this._output_path = null;
         this._input_path = "";
         this._check_only = false;
@@ -109,6 +191,7 @@ public class R2V {
     }
 
 
+// @src-line 188 "/home/ppibburr/q/src/main.rb"
     public virtual void parse_options () throws GLib.Error {
         RubyRuntime.OptionParser opts = null;
         opts = new RubyRuntime.OptionParser ((o) => {
@@ -129,20 +212,20 @@ public class R2V {
                 this._include_dirs.add (dir);
             });
             o.on (new Gee.ArrayList<string>.wrap ({ "--tags", "List all supported YARD annotation tags and exit" }), () => {
-                var _unk_4 = Ruby2Vala.Parser.YardMeta.format_tags_help ();
-                stdout.printf ("%s\n", (_unk_4 != null ? @"$_unk_4" : "nil"));
+                var _unk_7 = Ruby2Vala.Parser.YardMeta.format_tags_help ();
+                stdout.printf ("%s\n", (_unk_7 != null ? @"$_unk_7" : "nil"));
                 GLib.Process.exit (0);
             });
             o.on (new Gee.ArrayList<string>.wrap ({ "--lib LIB", "Link library" }), (_lib) => {
             });
             o.on (new Gee.ArrayList<string>.wrap ({ "-h", "--help", "Show this help message" }), () => {
-                var _unk_5 = opts;
-                stdout.printf ("%s\n", (_unk_5 != null ? @"$_unk_5" : "nil"));
+                var _unk_8 = opts;
+                stdout.printf ("%s\n", (_unk_8 != null ? @"$_unk_8" : "nil"));
                 GLib.Process.exit (0);
             });
         });
-        var _arr_6 = new Gee.ArrayList<string> ();
-        var cli_args = _arr_6;
+        var _arr_9 = new Gee.ArrayList<string> ();
+        var cli_args = _arr_9;
         int64 i = 0;
         while ((i < ((int64) RubyRuntime._argv_.length))) {
             if ((RubyRuntime._argv_[((int) (i) < 0 ? RubyRuntime._argv_.length + (int) (i) : (int) (i))] == "--")) {
@@ -166,8 +249,8 @@ public class R2V {
             }
             first = rest.get ((int) (0));
             if ((first == "tags")) {
-                var _unk_7 = Ruby2Vala.Parser.YardMeta.format_tags_help ();
-                stdout.printf ("%s\n", (_unk_7 != null ? @"$_unk_7" : "nil"));
+                var _unk_10 = Ruby2Vala.Parser.YardMeta.format_tags_help ();
+                stdout.printf ("%s\n", (_unk_10 != null ? @"$_unk_10" : "nil"));
                 GLib.Process.exit (0);
             }
             if ((((((((first == "emit") || (first == "build")) || (first == "run")) || (first == "lib")) || (first == "ext")) || (first == "extension")) || (first == "rbs"))) {
@@ -189,6 +272,7 @@ public class R2V {
     }
 
 
+// @src-line 271 "/home/ppibburr/q/src/main.rb"
     public virtual void resolve_extensions () {
         var ext_env = GLib.Environment.get_variable ("GI_EXTENSION_PATH");
         if (((ext_env != null) && (((int64) ext_env.length) > 0))) {
@@ -213,6 +297,7 @@ public class R2V {
     }
 
 
+// @src-line 296 "/home/ppibburr/q/src/main.rb"
     public virtual void emit_output (string vala_code) throws GLib.Error {
         if ((this._output_path != null)) {
             GLib.FileUtils.set_contents (((string) (this._output_path)), vala_code);
@@ -223,7 +308,8 @@ public class R2V {
     }
 
 
-    public virtual Ruby2Vala.Ir.Program load_and_parse () {
+// @src-line 307 "/home/ppibburr/q/src/main.rb"
+    public virtual Ruby2Vala.Ir.Program load_and_parse () throws GLib.Error {
           this._project_loader.load_core = ((!(this._lean_mode)) && (!(this._is_lib)));
         var program = this._project_loader.load_project (this._input_path);
         if (this._check_only) {
@@ -235,16 +321,19 @@ public class R2V {
     }
 
 
-    public virtual string transpile (Ruby2Vala.Ir.Program program) {
+// @src-line 323 "/home/ppibburr/q/src/main.rb"
+    public virtual string transpile (Ruby2Vala.Ir.Program program) throws GLib.Error {
         var symtab = new Ruby2Vala.Sema.SymbolTable ();
         Ruby2Vala.Sema.VapiLoader.load_packages_into (program.packages, symtab);
         var analyzer = new Ruby2Vala.Sema.TypeAnalyzer (symtab);
         analyzer.analyze (program);
         var emitter = new Ruby2Vala.Codegen.ValaEmitter (symtab);
+          emitter.emit_line_directives = true;
         return emitter.emit (program);
     }
 
 
+// @src-line 338 "/home/ppibburr/q/src/main.rb"
     public virtual string resolve_target_out (string stem, int pid_int) {
         if ((this._output_path != null)) {
             return ((string) (this._output_path));
@@ -267,6 +356,7 @@ public class R2V {
     }
 
 
+// @src-line 357 "/home/ppibburr/q/src/main.rb"
     public virtual string resolve_gir_namespace (Ruby2Vala.Ir.Program program, string stem) {
         var ns_name = (stem.substring ((long) (0), (long) (1)).up () + stem.substring ((long) (1), (long) ((((int64) stem.length) - 1))));
         int64 c_idx = 0;
@@ -281,15 +371,16 @@ public class R2V {
     }
 
 
+// @src-line 376 "/home/ppibburr/q/src/main.rb"
     public virtual void compile_vala (Ruby2Vala.Ir.Program program, string vala_code, string stem, string target_out, int pid_int) throws GLib.Error {
         var temp_vala = GLib.Path.build_filename (GLib.Environment.get_tmp_dir (), ("rb2v_" + stem + "_" + (pid_int).to_string () + ".vala"));
         GLib.FileUtils.set_contents (temp_vala, vala_code);
-        var _arr_8 = new Gee.ArrayList<string> ();
-        _arr_8.add ("valac");
-        _arr_8.add (temp_vala);
-        _arr_8.add ("--pkg");
-        _arr_8.add ("gee-0.8");
-        var valac_cmd = _arr_8;
+        var _arr_11 = new Gee.ArrayList<string> ();
+        _arr_11.add ("valac");
+        _arr_11.add (temp_vala);
+        _arr_11.add ("--pkg");
+        _arr_11.add ("gee-0.8");
+        var valac_cmd = _arr_11;
         var shared_rt_so = find_shared_runtime_so ();
         var use_shared_rt = (shared_rt_so != null);
         if ((use_shared_rt && (shared_rt_so != null))) {
@@ -311,10 +402,10 @@ public class R2V {
                 k += 1;
             }
         }
-        var _arr_9 = new Gee.ArrayList<string> ();
-        Gee.ArrayList<string> vapi_dirs = _arr_9;
-        var _arr_10 = new Gee.ArrayList<string> ();
-        Gee.ArrayList<string> external_pkgs = _arr_10;
+        var _arr_12 = new Gee.ArrayList<string> ();
+        Gee.ArrayList<string> vapi_dirs = _arr_12;
+        var _arr_13 = new Gee.ArrayList<string> ();
+        Gee.ArrayList<string> external_pkgs = _arr_13;
         int64 p_idx = 0;
         while ((p_idx < ((int64) program.packages.size))) {
             var pkg = RubyRuntime.list_at (program.packages, p_idx);
@@ -360,8 +451,8 @@ public class R2V {
             valac_cmd.add ("-X");
             valac_cmd.add ("-shared");
         }
-        var _arr_11 = new Gee.ArrayList<string> ();
-        Gee.ArrayList<string> linked_dirs = _arr_11;
+        var _arr_14 = new Gee.ArrayList<string> ();
+        Gee.ArrayList<string> linked_dirs = _arr_14;
         int64 s_idx = 0;
         while ((s_idx < ((int64) program.shared_libs.size))) {
             var so_path = RubyRuntime.list_at (program.shared_libs, s_idx);
@@ -382,18 +473,19 @@ public class R2V {
         }
         valac_cmd.add ("-o");
         valac_cmd.add (target_out);
-        var _jsb_12 = new GLib.StringBuilder ();
-        for (int _ji_13 = 0; _ji_13 < valac_cmd.size; _ji_13++) { if (_ji_13 > 0) _jsb_12.append (" "); _jsb_12.append (valac_cmd.get (_ji_13)); }
-        stdout.printf ("%s\n", ("R2V (bootstrapped main.rb) - " + _jsb_12.str));
+        var _jsb_15 = new GLib.StringBuilder ();
+        for (int _ji_16 = 0; _ji_16 < valac_cmd.size; _ji_16++) { if (_ji_16 > 0) _jsb_15.append (" "); _jsb_15.append (valac_cmd.get (_ji_16)); }
+        stdout.printf ("%s\n", ("R2V (bootstrapped main.rb) - " + _jsb_15.str));
         int exit_status = ((int) (0));
         string stde = ((string) (null));
-        string _out_14;
-        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (valac_cmd), null, GLib.SpawnFlags.SEARCH_PATH, null, out _out_14, out stde, out exit_status);
+        string _out_17;
+        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (valac_cmd), null, GLib.SpawnFlags.SEARCH_PATH, null, out _out_17, out stde, out exit_status);
         GLib.FileUtils.unlink (temp_vala);
         if ((exit_status != 0)) {
             if ((stde != null)) {
                 GLib.printerr ((stde + "\n"));
             }
+            stdout.printf ("%s\n", CompileError.format ("valac", stde, ((string?) (vala_code))));
             GLib.printerr ("valac compilation failed.\n");
             GLib.Process.exit (1);
         }
@@ -406,11 +498,12 @@ public class R2V {
     }
 
 
+// @src-line 515 "/home/ppibburr/q/src/main.rb"
     public virtual void write_deps (string out_dir, string stem, bool use_shared_rt, Gee.ArrayList<string> external_pkgs) throws GLib.Error {
         var deps_path = GLib.Path.build_filename (out_dir, (stem + ".deps"));
-        var _arr_15 = new Gee.ArrayList<string> ();
-        _arr_15.add ("gee-0.8");
-        var deps_lines = _arr_15;
+        var _arr_18 = new Gee.ArrayList<string> ();
+        _arr_18.add ("gee-0.8");
+        var deps_lines = _arr_18;
         if (use_shared_rt) {
             deps_lines.add ("ruby_runtime");
         }
@@ -422,27 +515,28 @@ public class R2V {
             }
             e_idx += 1;
         }
-        var _jsb_16 = new GLib.StringBuilder ();
-        for (int _ji_17 = 0; _ji_17 < deps_lines.size; _ji_17++) { if (_ji_17 > 0) _jsb_16.append ("\n"); _jsb_16.append (deps_lines.get (_ji_17)); }
-        GLib.FileUtils.set_contents (deps_path, (_jsb_16.str + "\n"));
+        var _jsb_19 = new GLib.StringBuilder ();
+        for (int _ji_20 = 0; _ji_20 < deps_lines.size; _ji_20++) { if (_ji_20 > 0) _jsb_19.append ("\n"); _jsb_19.append (deps_lines.get (_ji_20)); }
+        GLib.FileUtils.set_contents (deps_path, (_jsb_19.str + "\n"));
     }
 
 
+// @src-line 538 "/home/ppibburr/q/src/main.rb"
     public virtual void compile_gir (string out_dir, string target_out, string gir_name, string gir_path, string typelib_path, Gee.ArrayList<string> vapi_dirs, string? shared_rt_so) throws GLib.Error {
         if (((gir_name != gir_path) && GLib.FileUtils.test (gir_name, GLib.FileTest.IS_REGULAR))) {
             var gir_xml = "";
-            int64 _out_18;
-            GLib.FileUtils.get_contents (gir_name, out gir_xml, out _out_18);
+            int64 _out_21;
+            GLib.FileUtils.get_contents (gir_name, out gir_xml, out _out_21);
             GLib.FileUtils.set_contents (gir_path, gir_xml);
             GLib.FileUtils.unlink (gir_name);
         }
         if ((!(GLib.FileUtils.test (gir_path, GLib.FileTest.IS_REGULAR)))) {
             return;
         }
-        var _arr_19 = new Gee.ArrayList<string> ();
-        _arr_19.add ("g-ir-compiler");
-        _arr_19.add (("--includedir=" + out_dir));
-        var gir_cmd = _arr_19;
+        var _arr_22 = new Gee.ArrayList<string> ();
+        _arr_22.add ("g-ir-compiler");
+        _arr_22.add (("--includedir=" + out_dir));
+        var gir_cmd = _arr_22;
         int64 v_idx = 0;
         while ((v_idx < ((int64) vapi_dirs.size))) {
             var vdir = RubyRuntime.list_at (vapi_dirs, v_idx);
@@ -461,13 +555,13 @@ public class R2V {
         gir_cmd.add (gir_path);
         gir_cmd.add ("-o");
         gir_cmd.add (typelib_path);
-        var _jsb_20 = new GLib.StringBuilder ();
-        for (int _ji_21 = 0; _ji_21 < gir_cmd.size; _ji_21++) { if (_ji_21 > 0) _jsb_20.append (" "); _jsb_20.append (gir_cmd.get (_ji_21)); }
-        stdout.printf ("%s\n", ("R2V (GIR) - " + _jsb_20.str));
+        var _jsb_23 = new GLib.StringBuilder ();
+        for (int _ji_24 = 0; _ji_24 < gir_cmd.size; _ji_24++) { if (_ji_24 > 0) _jsb_23.append (" "); _jsb_23.append (gir_cmd.get (_ji_24)); }
+        stdout.printf ("%s\n", ("R2V (GIR) - " + _jsb_23.str));
         int gir_status = ((int) (0));
-        string _out_22;
-        string _out_23;
-        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (gir_cmd), null, GLib.SpawnFlags.SEARCH_PATH, null, out _out_22, out _out_23, out gir_status);
+        string _out_25;
+        string _out_26;
+        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (gir_cmd), null, GLib.SpawnFlags.SEARCH_PATH, null, out _out_25, out _out_26, out gir_status);
         if ((gir_status != 0)) {
             GLib.printerr ("g-ir-compiler failed.\n");
             GLib.Process.exit (1);
@@ -475,25 +569,27 @@ public class R2V {
     }
 
 
+// @src-line 578 "/home/ppibburr/q/src/main.rb"
     public virtual void execute_binary (string target_out) throws GLib.Error {
-        var _arr_24 = new Gee.ArrayList<string> ();
-        _arr_24.add (target_out);
-        var run_argv = _arr_24;
+        var _arr_27 = new Gee.ArrayList<string> ();
+        _arr_27.add (target_out);
+        var run_argv = _arr_27;
         int64 r_idx = 0;
         while ((r_idx < ((int64) this._runtime_args.size))) {
             run_argv.add (RubyRuntime.list_at (this._runtime_args, r_idx));
             r_idx += 1;
         }
         int run_status = ((int) (0));
-        string _out_25;
-        string _out_26;
-        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (run_argv), null, ((GLib.SpawnFlags) (0)), null, out _out_25, out _out_26, out run_status);
+        string _out_28;
+        string _out_29;
+        GLib.Process.spawn_sync (null, RubyRuntime.to_strv (run_argv), null, ((GLib.SpawnFlags) (0)), null, out _out_28, out _out_29, out run_status);
         GLib.FileUtils.unlink (target_out);
         int64 code = (GLib.Process.if_exited (run_status) ? GLib.Process.exit_status (run_status) : 1);
         GLib.Process.exit (((int) code));
     }
 
 
+// @src-line 596 "/home/ppibburr/q/src/main.rb"
     public virtual void run () throws GLib.Error {
         parse_options ();
         resolve_extensions ();
@@ -508,14 +604,14 @@ public class R2V {
             if ((this._is_lib && (this._input_path != null))) {
                 stem = get_file_stem (this._input_path);
                 out_dir = (((this._output_path != null) && this._output_path.has_suffix ("/")) ? this._output_path : "stdlib");
-                        var _arr_27 = new Gee.ArrayList<string> ();
-                        _arr_27.add ((stem + ".vapi"));
-                        _arr_27.add ((stem + ".rbs"));
-                        _arr_27.add (("r2v_" + stem + ".h"));
-                        _arr_27.add ((stem + ".h"));
-                        _arr_27.add (("lib" + stem + ".so"));
-                        _arr_27.add ((stem + ".so"));
-                        foreach (var fname in _arr_27) {
+                        var _arr_30 = new Gee.ArrayList<string> ();
+                        _arr_30.add ((stem + ".vapi"));
+                        _arr_30.add ((stem + ".rbs"));
+                        _arr_30.add (("r2v_" + stem + ".h"));
+                        _arr_30.add ((stem + ".h"));
+                        _arr_30.add (("lib" + stem + ".so"));
+                        _arr_30.add ((stem + ".so"));
+                        foreach (var fname in _arr_30) {
                         var p = GLib.Path.build_filename (((string) (out_dir)), fname);
                     if (GLib.FileUtils.test (p, GLib.FileTest.IS_REGULAR)) {
                         GLib.FileUtils.unlink (p);
@@ -542,8 +638,8 @@ public class R2V {
             }
             Ruby2Vala.debug (Ruby2Vala.debug_level (), "R2V", ("Built " + target_out + "\n"));
         } catch (GLib.Error e) {
-            GLib.printerr (("Error: " + e.message + "\n"));
-            GLib.Process.exit (1);
+            stdout.printf ("%s\n", CompileError.format ("r2v", e.message));
+            Process.exit (1);
         }
     }
 

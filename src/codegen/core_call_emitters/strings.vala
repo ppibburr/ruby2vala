@@ -83,6 +83,20 @@ namespace Ruby2Vala.Codegen {
            var count_code = emitter.emit_expr(count_expr);
            return ctx.stop(@"RubyRuntime.string_repeat ($rcode, (int64) ($count_code))");
          }
+         
+        if (call.method_name == "<<" && call.args.size == 1) {
+         var arg0 = call.args.get(0);
+         var acode = emitter.emit_expr(arg0);
+         string rhs = (arg0.inferred_type.kind == TypeKind.INT)
+                      ? @"((unichar) ($acode)).to_string ()"
+                      : ((arg0.inferred_type.kind == TypeKind.STRING) ? acode : @"($acode).to_string ()");
+         if (call.receiver is Ir.VarRefExpr) {
+           emitter.emit_pre_stmt(@"$rcode += $rhs;");
+           return ctx.stop(rcode);
+         }
+         return ctx.stop(@"($rcode + $rhs)");
+        }
+
 
           if (call.method_name == "%" && call.args.size == 1) {
             var arg = call.args.get(0);

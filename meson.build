@@ -77,6 +77,7 @@ sources = files(
   'src/language_features/method.vala',
   'src/language_features/object_methods.vala',
   'src/language_features/shell.vala',
+  'stdlib/ansi.vala'
 )
 
 executable('ruby2vala',

@@ -162,14 +162,20 @@ namespace Ruby2Vala.Sema {
     public bool is_interface {get; set; default = false;}
     public bool is_struct {get; set; default = false;}
     public Gee.HashMap<string, Ir.MethodDecl> static_methods { get; default = new Gee.HashMap<string, Ir.MethodDecl> (); }
-
-    public ClassSymbol(Ir.ClassDecl decl) {
-      this.decl = decl;
-      this.is_interface = decl.is_interface;
-      this.is_struct = decl.is_struct;
+    public string full_name {
+      owned get {
+        string x = "";
+        if (decl.namespace_name != null) x="$(decl.namespace_name)::";
+        return @"$(x)$(decl.name)";
+      }
     }
-
-
+    
+    public ClassSymbol(Ir.ClassDecl decl) {
+      this.decl         = decl;
+      this.is_interface = decl.is_interface;
+      this.is_struct    = decl.is_struct;
+      this.is_enum      = decl.is_enum;
+    }
 
     // Unifies @ivar assignments across initialize and other methods
     public void record_ivar (string ruby_name, RbType type, bool is_static = false) {

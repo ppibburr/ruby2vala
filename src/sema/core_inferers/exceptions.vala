@@ -6,6 +6,7 @@ using RubyRuntime;
 [CCode (gir_namespace = "Ruby2ValaSema", gir_version = "0.1")]
 namespace Ruby2Vala.Sema {
     public class ExceptionCallInferer : CallInferer {
+// @src-line 7 "/home/ppibburr/q/src/sema/core_inferers/exceptions.rb"
         public ExceptionCallInferer () {
               this.description = ((string?) ("Exception call inferer"));
             this.infer.connect ((_sender_0, ref ctx) => {
