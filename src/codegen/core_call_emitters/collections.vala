@@ -24,14 +24,19 @@ namespace Ruby2Vala.Codegen {
         var rkind   = ctx.rkind;
         var emitter = ctx.emitter;
         var rcode   = ctx.rcode;
-        
+
         if (is_enumerable_object(ctx.call.receiver.inferred_type)) return ctx.emitted;
-        
+
+        bool is_gee_list = (rkind == TypeKind.CLASS && ctx.call.receiver.inferred_type.class_name != null &&
+                            ctx.call.receiver.inferred_type.class_name.has_prefix("Gee.ArrayList") &&
+                            call.method_name != "add");
+
+        bool is_dyn_collection = (rkind == TypeKind.DYNAMIC && call.resolved_method == null);
+
         if (rkind == TypeKind.UNKNOWN && rcode != "ENV" && call.resolved_method == null &&
             !(call.receiver is Ir.VarRefExpr && emitter.symtab.classes.has_key(rcode))) {
           if (call.method_name == "<<" && call.args.size == 1) {
             var val = emitter.emit_expr(call.args.get(0));
-            //stderr.printf("<<: method_name: %s - rcode: %s\n", call.method_name, rcode);
             return ctx.stop(@"$rcode.add ($val)");
           }
 
@@ -46,7 +51,6 @@ namespace Ruby2Vala.Codegen {
 
             return ctx.stop(pos_lit ? @"$rcode.get ((int) ($idx))" : @"RubyRuntime.list_at ($rcode, $idx)");
           }
-
         }
 
         bool is_list_class = (rkind == TypeKind.CLASS && ctx.receiver.inferred_type.class_name != null &&
@@ -56,7 +60,7 @@ namespace Ruby2Vala.Codegen {
 
         // #each. iterate over receiver
         if (call.method_name == "each" && call.iterator_block != null &&
-            (rkind == TypeKind.ARRAY || rkind == TypeKind.VALA_ARRAY || is_list_class)) {
+            (rkind == TypeKind.ARRAY || rkind == TypeKind.VALA_ARRAY || is_list_class || is_dyn_collection)) {
           var item_var = call.block_params.size > 0
                          ? escape_vala_ident(call.block_params.get(0))
                          : "_item";
@@ -69,18 +73,33 @@ namespace Ruby2Vala.Codegen {
 
           return ctx.stop("");
         }
-        
-       // #each. return Enumerator on bare each 
-       if (call.method_name == "each" && call.iterator_block == null && call.args.size == 0 &&
-           (rkind == TypeKind.ARRAY || (rkind == TypeKind.CLASS && ctx.receiver.inferred_type.class_name != null &&
-                                        ctx.receiver.inferred_type.class_name.has_prefix("Gee.ArrayList")))) {
-         var vtype = call.inferred_type.to_vala_type();
-         return ctx.stop(@"new $vtype.from_gee ($rcode.iterator ())");
-       }
-        
 
-        if (rkind == TypeKind.ARRAY || rkind == TypeKind.VALA_ARRAY) {
-          if (call.method_name == "to_array" && call.args.size == 0 && rkind == TypeKind.ARRAY) {
+        // #each. return Enumerator on bare each
+        if (call.method_name == "each" && call.iterator_block == null && call.args.size == 0 &&
+            (rkind == TypeKind.ARRAY || is_gee_list)) {
+          var vtype = call.inferred_type.to_vala_type();
+          return ctx.stop(@"new $vtype.from_gee ($rcode.iterator ())");
+        }
+
+        if (is_dyn_collection) {
+          if (call.method_name == "to_a" && call.args.size == 0) {
+            return ctx.stop(rcode);
+          }
+          if ((call.method_name == "length" || call.method_name == "size") && call.args.size == 0) {
+            return ctx.stop(@"((int64) $rcode.size)");
+          }
+          if ((call.method_name == "include?" || call.method_name == "member?" || call.method_name == "contains") && call.args.size == 1) {
+            var val = emitter.emit_expr(call.args.get(0));
+            return ctx.stop(@"RubyRuntime.list_contains ($rcode, $val)");
+          }
+        }
+
+        if (rkind == TypeKind.ARRAY || rkind == TypeKind.VALA_ARRAY || is_gee_list) {
+          if (call.method_name == "to_a" && call.args.size == 0 && is_gee_list) {
+            return ctx.stop(rcode);
+          }
+
+          if (call.method_name == "to_array" && call.args.size == 0 && (rkind == TypeKind.ARRAY || is_gee_list)) {
             var recv_type = call.receiver.inferred_type;
             var ekind = recv_type.element_type != null ? recv_type.element_type.kind : TypeKind.UNKNOWN;
 
@@ -97,7 +116,6 @@ namespace Ruby2Vala.Codegen {
             return ctx.stop(@"RubyRuntime.list_index ($rcode, $item_code)");
           }
 
-
           // Append: arr << val
           if ((call.method_name == "<<" || call.method_name == "push" || call.method_name == "add") && call.args.size == 1) {
             var val = emitter.emit_expr(call.args.get(0));
@@ -110,7 +128,6 @@ namespace Ruby2Vala.Codegen {
             }
             return ctx.stop(rcode);
           }
-          
 
           // Index read: arr[i]
           if (call.method_name == "[]" && call.args.size == 1) {
@@ -123,8 +140,6 @@ namespace Ruby2Vala.Codegen {
 
             return ctx.stop(pos_lit ? @"$rcode.get ((int) ($idx))" : @"RubyRuntime.list_at ($rcode, $idx)");
           }
-
-
 
           // Index write: arr[i] = val
           if (call.method_name == "[]=" && call.args.size == 2) {
@@ -147,20 +162,16 @@ namespace Ruby2Vala.Codegen {
             return ctx.stop(val);
           }
 
-
           // Length / Size
-          if (call.method_name == "length" || call.method_name == "size") {
+          if ((call.method_name == "length" || call.method_name == "size") && call.args.size == 0) {
             return ctx.stop(rkind == TypeKind.VALA_ARRAY ? @"((int64) $rcode.length)" : @"((int64) $rcode.size)");
           }
 
-          if ((call.method_name == "include?" || call.method_name == "member?") && call.args.size == 1) {
-            print("include?/member?\n");
+          if ((call.method_name == "include?" || call.method_name == "member?" || call.method_name == "contains") && call.args.size == 1) {
             var val = emitter.emit_expr(call.args.get(0));
             if (rkind == TypeKind.VALA_ARRAY) {
-              stderr.printf(@"include?/member?: VALA_ARRAY - $val\n");
               return ctx.stop(@"($val in $rcode)");
             }
-            stderr.printf(@"include?/member?: list_contains - $val\n");
             return ctx.stop(@"RubyRuntime.list_contains ($rcode, $val)");
           }
 
@@ -187,7 +198,6 @@ namespace Ruby2Vala.Codegen {
               return ctx.stop(@"$sb_v.str");
             }
 
-
             // Coercion path: stringify int64 / float / bool / RbValue / Object elements
             int id = emitter.temp_counter++;
             string tmp_arr = @"_join_arr_$id";
@@ -212,8 +222,6 @@ namespace Ruby2Vala.Codegen {
 
             return ctx.stop(@"string.joinv ($sep, $tmp_arr)");
           }
-          
-          
 
           // .map { |x| ... }
           if ((call.method_name == "map" || call.method_name == "collect") && call.iterator_block != null) {
@@ -277,9 +285,9 @@ namespace Ruby2Vala.Codegen {
 
             return ctx.stop(res_var);
           }
-
         }
       });
     }
   }
 }
+

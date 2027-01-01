@@ -230,7 +230,6 @@ class Response < ObjectInstance
     return res
   end
 
-
   # Coerces a dynamic `[status, headers, body]` RbValue tuple into a `Response`
   # @param raw [Dynamic]
   # @return [Response]
@@ -240,47 +239,18 @@ class Response < ObjectInstance
     hdrs = {}
     # @type [Array<String>]
     chunks = []
-    <<~VALA
-      if (raw != null && raw.as_object () is Gee.List) {
-        var _arr = (Gee.List<RubyRuntime.RbValue>) raw.as_object ();
-        if (_arr.size >= 1 && _arr.get (0) != null) {
-          status = _arr.get (0).to_i ();
-        }
-        if (_arr.size >= 2 && _arr.get (1) != null && _arr.get (1).as_object () is Gee.Map) {
-          var _map_obj = _arr.get (1).as_object ();
-          if (((Gee.Map) _map_obj).value_type == typeof (string)) {
-            foreach (var _e in ((Gee.Map<string, string>) _map_obj).entries) {
-              hdrs.set (_e.key, _e.value ?? "");
-            }
-          } else {
-            foreach (var _e in ((Gee.Map<string, RubyRuntime.RbValue>) _map_obj).entries) {
-              hdrs.set (_e.key, _e.value != null ? _e.value.to_s () : "");
-            }
-          }
-        }
-        if (_arr.size >= 3 && _arr.get (2) != null) {
-          var _b = _arr.get (2);
-          if (_b.as_object () is Gee.List) {
-            var _list_obj = _b.as_object ();
-            if (((Gee.List) _list_obj).element_type == typeof (string)) {
-              foreach (var _el in (Gee.List<string>) _list_obj) {
-                if (_el != null) chunks.add (_el);
-              }
-            } else {
-              foreach (var _el in (Gee.List<RubyRuntime.RbValue>) _list_obj) {
-                if (_el != null) chunks.add (_el.to_s ());
-              }
-            }
-          } else {
-            chunks.add (_b.to_s ());
-          }
-        }
-      }
-    VALA
+    if raw != nil
+      # @type [Array<Dynamic>]
+      parts = raw.to_list
+      status = parts[0].to_i if parts.length >= 1 && parts[0] != nil
+      hdrs = parts[1].to_string_map if parts.length >= 2 && parts[1] != nil
+      chunks = parts[2].to_string_list if parts.length >= 3 && parts[2] != nil
+    end
     res = Response.with_headers("", status, hdrs)
     res.body = chunks
     return res
   end
+
 
   # Coerces either an existing `Response` or a `[status, headers, body]` array into a `Response`
   # @override

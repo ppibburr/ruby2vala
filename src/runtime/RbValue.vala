@@ -262,6 +262,82 @@ namespace RubyRuntime {
       }
       return RbValue.NIL;
     }
+    
+    // Unpacks a dynamic RbValue wrapping a Gee.List into a uniform Gee.ArrayList<RbValue>
+    public Gee.ArrayList<RbValue> to_list () {
+      var out_list = new Gee.ArrayList<RbValue> ();
+      if (_obj is Gee.List) {
+        var raw_list = (Gee.List) _obj;
+        var etype = raw_list.element_type;
+        if (etype == typeof (RbValue)) {
+          foreach (var el in (Gee.List<RbValue>) _obj) {
+            out_list.add (el ?? RbValue.NIL);
+          }
+        } else if (etype == typeof (string)) {
+          foreach (var el in (Gee.List<string>) _obj) {
+            out_list.add (el != null ? new RbValue.from_string (el) : RbValue.NIL);
+          }
+        } else if (etype == typeof (int64)) {
+          foreach (var el in (Gee.List<int64?>) _obj) {
+            out_list.add (el != null ? new RbValue.from_int (el) : RbValue.NIL);
+          }
+        } else if (etype == typeof (double)) {
+          foreach (var el in (Gee.List<double?>) _obj) {
+            out_list.add (el != null ? new RbValue.from_float (el) : RbValue.NIL);
+          }
+        } else if (etype == typeof (bool)) {
+          foreach (var el in (Gee.List<bool?>) _obj) {
+            out_list.add (el != null ? RbValue.of_bool (el) : RbValue.NIL);
+          }
+        } else if (etype.is_a (typeof (Object))) {
+          foreach (var el in (Gee.List<Object>) _obj) {
+            out_list.add (el != null ? new RbValue.from_object (el) : RbValue.NIL);
+          }
+        }
+      }
+      return out_list;
+    }
+
+    // Unpacks a dynamic RbValue wrapping a Gee.Map into Gee.HashMap<string, string>
+    public Gee.HashMap<string, string> to_string_map () {
+      var out_map = new Gee.HashMap<string, string> ();
+      if (_obj is Gee.Map) {
+        var raw_map = (Gee.Map) _obj;
+        if (raw_map.value_type == typeof (string)) {
+          foreach (var e in ((Gee.Map<string, string>) _obj).entries) {
+            out_map.set (e.key, e.value ?? "");
+          }
+        } else if (raw_map.value_type == typeof (RbValue)) {
+          foreach (var e in ((Gee.Map<string, RbValue>) _obj).entries) {
+            out_map.set (e.key, e.value != null ? e.value.to_s () : "");
+          }
+        }
+      }
+      return out_map;
+    }
+
+    // Unpacks a dynamic RbValue wrapping a Gee.List (or scalar string) into Gee.ArrayList<string>
+    public Gee.ArrayList<string> to_string_list () {
+      var out_list = new Gee.ArrayList<string> ();
+      if (_obj is Gee.List) {
+        var raw_list = (Gee.List) _obj;
+        if (raw_list.element_type == typeof (string)) {
+          foreach (var el in (Gee.List<string>) _obj) {
+            if (el != null) out_list.add (el);
+          }
+        } else if (raw_list.element_type == typeof (RbValue)) {
+          foreach (var el in (Gee.List<RbValue>) _obj) {
+            if (el != null) out_list.add (el.to_s ());
+          }
+        }
+      } else if (!is_nil ()) {
+        out_list.add (to_s ());
+      }
+      return out_list;
+    }
+
 
   }
+  
+  
 }

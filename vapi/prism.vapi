@@ -108,7 +108,8 @@ namespace Prism {
       NEXT_NODE,
       BREAK_NODE,
       CONSTANT_WRITE_NODE,
-      ARGUMENTS_NODE
+      ARGUMENTS_NODE,
+      MULTI_TARGET_NODE
 
 
 

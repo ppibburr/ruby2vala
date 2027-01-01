@@ -378,7 +378,7 @@ namespace Ruby2Vala.Parser {
 // @src-line 270 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                 var clean = RubyRuntime.list_at (pparts, p_idx).strip ().replace ("::", ".");
 // @src-line 271 "/home/ppibburr/q/src/parser/YardParser.rb"
-                                                                if (((((int64) clean.length) > 0) && (!(meta.prerequisites.contains (clean))))) {
+                                                                if (((((int64) clean.length) > 0) && (!(RubyRuntime.list_contains (meta.prerequisites, clean))))) {
                                                                     meta.prerequisites.add (clean);
                                                                 }
 // @src-line 272 "/home/ppibburr/q/src/parser/YardParser.rb"
@@ -458,7 +458,7 @@ namespace Ruby2Vala.Parser {
 // @src-line 325 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                 var clean = RubyRuntime.list_at (gparts, g_idx).strip ();
 // @src-line 327 "/home/ppibburr/q/src/parser/YardParser.rb"
-                                                                                if (((((int64) clean.length) > 0) && (!(meta.generic_params.contains (clean))))) {
+                                                                                if (((((int64) clean.length) > 0) && (!(RubyRuntime.list_contains (meta.generic_params, clean))))) {
 // @src-line 328 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                     meta.generic_params.add (clean);
                                                                                 }
@@ -502,7 +502,7 @@ namespace Ruby2Vala.Parser {
 // @src-line 355 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                             var clean = RubyRuntime.list_at (tparts, t_idx).strip ().replace ("::", ".");
 // @src-line 356 "/home/ppibburr/q/src/parser/YardParser.rb"
-                                                                                            if (((((int64) clean.length) > 0) && (!(meta.throws_types.contains (clean))))) {
+                                                                                            if (((((int64) clean.length) > 0) && (!(RubyRuntime.list_contains (meta.throws_types, clean))))) {
                                                                                                 meta.throws_types.add (clean);
                                                                                             }
 // @src-line 357 "/home/ppibburr/q/src/parser/YardParser.rb"
@@ -510,7 +510,7 @@ namespace Ruby2Vala.Parser {
                                                                                         }
                                                                                     } else {
 // @src-line 360 "/home/ppibburr/q/src/parser/YardParser.rb"
-                                                                                        if ((!(meta.throws_types.contains ("GLib.Error")))) {
+                                                                                        if ((!(RubyRuntime.list_contains (meta.throws_types, "GLib.Error")))) {
                                                                                             meta.throws_types.add ("GLib.Error");
                                                                                         }
                                                                                     }
@@ -567,7 +567,7 @@ namespace Ruby2Vala.Parser {
 // @src-line 394 "/home/ppibburr/q/src/parser/YardParser.rb"
                                                                                                                                 var clean = RubyRuntime.list_at (iparts, i_idx).strip ().replace ("::", ".");
 // @src-line 395 "/home/ppibburr/q/src/parser/YardParser.rb"
-                                                                                                                                if (((((int64) clean.length) > 0) && (!(meta.included_names.contains (clean))))) {
+                                                                                                                                if (((((int64) clean.length) > 0) && (!(RubyRuntime.list_contains (meta.included_names, clean))))) {
                                                                                                                                     meta.included_names.add (clean);
                                                                                                                                 }
 // @src-line 396 "/home/ppibburr/q/src/parser/YardParser.rb"

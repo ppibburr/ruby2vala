@@ -11,13 +11,20 @@ namespace Ruby2Vala.Codegen {
         var rcode = ctx.rcode;
         var recv_t = (call.receiver != null) ? call.receiver.inferred_type : null;
 
-        // 0. `Gee.Map.Entry` `.key` and `.value` properties (no `()`)
-        if (ctx.rkind == TypeKind.CLASS && recv_t != null &&
-            recv_t.class_name == "Gee.Map.Entry" && call.args.size == 0) {
-          if (call.method_name == "key" || call.method_name == "value") {
-            return ctx.stop(@"$rcode.$(call.method_name)");
-          }
-        }
+   // 0. `Gee.Map.Entry` `.key`, `.value`, `[0]`, and `[1]`
+   if (ctx.rkind == TypeKind.CLASS && recv_t != null && recv_t.class_name != null &&
+       recv_t.class_name.has_prefix("Gee.Map.Entry")) {
+     if ((call.method_name == "key" || call.method_name == "value") && call.args.size == 0) {
+       return ctx.stop(@"$rcode.$(call.method_name)");
+     }
+     if (call.method_name == "[]" && call.args.size == 1) {
+       var idx_code = emitter.emit_expr(call.args.get(0));
+       if (idx_code == "0") return ctx.stop(@"$rcode.key");
+       if (idx_code == "1") return ctx.stop(@"$rcode.value");
+     }
+   }
+   
+
 
         bool is_hash = (ctx.rkind == TypeKind.HASH) ||
                        (ctx.rkind == TypeKind.CLASS && recv_t != null &&
@@ -89,6 +96,14 @@ namespace Ruby2Vala.Codegen {
             return ctx.stop(@"$rcode.entries");
           }
         }
+
+        // 7b. Blockless `h.each` / `h.each_pair` / `h.to_enum` -> `Enumerator<Gee.Map.Entry<K, V>>`
+        if ((call.method_name == "each" || call.method_name == "each_pair" || call.method_name == "to_enum") &&
+            call.iterator_block == null && call.args.size == 0) {
+          var vtype = call.inferred_type.to_vala_type();
+          return ctx.stop(@"new $vtype.from_gee ($rcode.entries.iterator ())");
+        }
+
 
         // 8. `h.each { |k, v| ... }` / `h.each_pair { |k, v| ... }`
         if ((call.method_name == "each" || call.method_name == "each_pair") && call.iterator_block != null) {

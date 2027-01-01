@@ -14,6 +14,34 @@ namespace Ruby2Vala {
                            recv_type.class_name != null &&
                            recv_type.class_name.has_prefix("Gee.HashMap"));
 
+   if (recv_type != null && recv_type.kind == TypeKind.CLASS && recv_type.class_name != null &&
+       recv_type.class_name.has_prefix("Gee.Map.Entry")) {
+     if (call.method_name == "key" && call.args.size == 0) {
+       call.inferred_type = (recv_type.type_args.size >= 1) ? recv_type.type_args.get(0) : RbType.dyn();
+       ctx.stop(call.inferred_type);
+       return;
+     }
+     if (call.method_name == "value" && call.args.size == 0) {
+       call.inferred_type = (recv_type.type_args.size >= 2) ? recv_type.type_args.get(1) : RbType.dyn();
+       ctx.stop(call.inferred_type);
+       return;
+     }
+     if (call.method_name == "[]" && call.args.size == 1 && call.args.get(0) is Ir.LiteralExpr) {
+       var idx_str = ((Ir.LiteralExpr) call.args.get(0)).raw_value;
+       if (idx_str == "0") {
+         call.inferred_type = (recv_type.type_args.size >= 1) ? recv_type.type_args.get(0) : RbType.dyn();
+         ctx.stop(call.inferred_type);
+         return;
+       }
+       
+       if (idx_str == "1") {
+         call.inferred_type = (recv_type.type_args.size >= 2) ? recv_type.type_args.get(1) : RbType.dyn();
+         ctx.stop(call.inferred_type);
+         return;
+       }
+     }
+   }
+
         if (!is_hash_kind && !is_gee_map) return;
 
         if (recv_type != null && recv_type.kind == TypeKind.CLASS && recv_type.class_name == "Gee.Map.Entry" && call.args.size == 0) {
@@ -148,6 +176,21 @@ namespace Ruby2Vala {
           ctx.stop(set_t);
           return;
         }
+
+        if ((call.method_name == "each" || call.method_name == "each_pair" || call.method_name == "to_enum") &&
+            call.iterator_block == null && call.args.size == 0) {
+          var k_vala = k_t.to_generic_arg();
+          var v_vala = v_t.to_generic_arg();
+
+          var entry_t = new RbType(TypeKind.CLASS, @"Gee.Map.Entry<$k_vala,$v_vala>");
+          entry_t.type_args.add(k_t);
+          entry_t.type_args.add(v_t);
+          var enum_t = new RbType(TypeKind.CLASS, @"RubyRuntime.Enumerator<Gee.Map.Entry<$k_vala,$v_vala>>");
+          enum_t.type_args.add(entry_t);
+          ctx.stop(enum_t);
+          return;
+        }
+
 
         if ((call.method_name == "each" || call.method_name == "each_pair") && call.iterator_block != null) {
           var bscope = new Scope(ctx.scope);

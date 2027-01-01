@@ -652,7 +652,7 @@ public class R2V {
                     ep_dir = GLib.Path.build_filename (GLib.Environment.get_home_dir (), ep_dir.substring ((long) (2), (long) ((((int64) ep_dir.length) - 2))));
                 }
 // @src-line 410 "/home/ppibburr/q/src/main.rb"
-                if (((((int64) ep_dir.length) > 0) && (!(this._include_dirs.contains (ep_dir))))) {
+                if (((((int64) ep_dir.length) > 0) && (!(RubyRuntime.list_contains (this._include_dirs, ep_dir))))) {
 // @src-line 411 "/home/ppibburr/q/src/main.rb"
                     this._include_dirs.add (ep_dir);
                 }
@@ -663,7 +663,7 @@ public class R2V {
 // @src-line 416 "/home/ppibburr/q/src/main.rb"
             var default_ext = resolve_extension_dir ();
 // @src-line 417 "/home/ppibburr/q/src/main.rb"
-            if ((!(this._include_dirs.contains (default_ext)))) {
+            if ((!(RubyRuntime.list_contains (this._include_dirs, default_ext)))) {
 // @src-line 418 "/home/ppibburr/q/src/main.rb"
                 this._include_dirs.add (default_ext);
             }
@@ -814,7 +814,7 @@ public class R2V {
 // @src-line 521 "/home/ppibburr/q/src/main.rb"
             valac_cmd.add ("json-glib-1.0");
 // @src-line 523 "/home/ppibburr/q/src/main.rb"
-            if ((!(program.shared_libs.contains (shared_rt_so)))) {
+            if ((!(RubyRuntime.list_contains (program.shared_libs, shared_rt_so)))) {
 // @src-line 524 "/home/ppibburr/q/src/main.rb"
                 program.shared_libs.add (shared_rt_so);
             }
@@ -850,7 +850,7 @@ public class R2V {
 // @src-line 545 "/home/ppibburr/q/src/main.rb"
                 var vstem = get_file_stem (pkg);
 // @src-line 546 "/home/ppibburr/q/src/main.rb"
-                if ((!(vapi_dirs.contains (vdir)))) {
+                if ((!(RubyRuntime.list_contains (vapi_dirs, vdir)))) {
 // @src-line 547 "/home/ppibburr/q/src/main.rb"
                     vapi_dirs.add (vdir);
 // @src-line 548 "/home/ppibburr/q/src/main.rb"
@@ -933,7 +933,7 @@ public class R2V {
 // @src-line 594 "/home/ppibburr/q/src/main.rb"
             var base_so = GLib.Path.get_basename (((string) (so_path)));
 // @src-line 596 "/home/ppibburr/q/src/main.rb"
-            if ((!(linked_dirs.contains (lib_dir)))) {
+            if ((!(RubyRuntime.list_contains (linked_dirs, lib_dir)))) {
 // @src-line 597 "/home/ppibburr/q/src/main.rb"
                 linked_dirs.add (lib_dir);
 // @src-line 598 "/home/ppibburr/q/src/main.rb"
@@ -1017,7 +1017,7 @@ public class R2V {
 // @src-line 649 "/home/ppibburr/q/src/main.rb"
             var ep = RubyRuntime.list_at (external_pkgs, e_idx);
 // @src-line 650 "/home/ppibburr/q/src/main.rb"
-            if ((!(deps_lines.contains (ep)))) {
+            if ((!(RubyRuntime.list_contains (deps_lines, ep)))) {
                 deps_lines.add (ep);
             }
 // @src-line 651 "/home/ppibburr/q/src/main.rb"
@@ -1071,7 +1071,7 @@ public class R2V {
 // @src-line 684 "/home/ppibburr/q/src/main.rb"
             var rt_dir = GLib.Path.get_dirname (((string) (shared_rt_so)));
 // @src-line 685 "/home/ppibburr/q/src/main.rb"
-            if (((rt_dir != out_dir) && (!(vapi_dirs.contains (rt_dir))))) {
+            if (((rt_dir != out_dir) && (!(RubyRuntime.list_contains (vapi_dirs, rt_dir))))) {
                 gir_cmd.add (("--includedir=" + rt_dir));
             }
         }

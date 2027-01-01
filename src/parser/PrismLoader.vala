@@ -2055,17 +2055,53 @@ if (meta.var_type != null) {
       unowned Prism.Node? blk = Prism.Bridge.call_block(node);
 
       if (blk != null) {
-        if (blk.type == Prism.NodeType.BLOCK_NODE) {
-          unowned Prism.NodeList? bparams = Prism.Bridge.block_params(blk);
-          call.block_rest_param = Prism.Bridge.block_rest_param(parser, blk);
+       if (blk.type == Prism.NodeType.BLOCK_NODE) {
+         unowned Prism.NodeList? bparams = Prism.Bridge.block_params(blk);
+         call.block_rest_param = Prism.Bridge.block_rest_param(parser, blk);
+         var destruct_stmts = new Gee.ArrayList<Ir.Stmt> ();
 
-          if (bparams != null) {
-            for (size_t i = 0; i < bparams.size; i++) {
-              call.block_params.add(Prism.Bridge.required_param_name(parser, bparams.get(i)));
-            }
-          }
-          call.iterator_block = lower_block(Prism.Bridge.block_body(blk));
-        }
+         if (bparams != null) {
+           for (size_t i = 0; i < bparams.size; i++) {
+             unowned Prism.Node bp_node = bparams.get(i);
+             if (bp_node.type == Prism.NodeType.MULTI_TARGET_NODE) {
+               var tmp_param = @"_destruct_$(destruct_counter++)";
+               call.block_params.add(tmp_param);
+               var raw_slice = Prism.Bridge.slice(bp_node.location).strip();
+               if (raw_slice.has_prefix("(") && raw_slice.has_suffix(")")) {
+                 raw_slice = raw_slice.substring(1, raw_slice.length - 2);
+               }
+               var parts = raw_slice.split(",");
+               for (int pi = 0; pi < parts.length; pi++) {
+                 var target_name = parts[pi].strip();
+                 if (target_name.length == 0 || target_name == "_") continue;
+                 var recv_ref = new Ir.VarRefExpr();
+                 recv_ref.kind = Ir.AssignTargetKind.LOCAL;
+                 recv_ref.name = tmp_param;
+                 recv_ref.inferred_type = RbType.unknown();
+
+                 var idx_call = new Ir.CallExpr();
+                 idx_call.receiver = recv_ref;
+                 idx_call.method_name = "[]";
+                 idx_call.args.add(new Ir.LiteralExpr(RbType.int64(), pi.to_string()));
+                 idx_call.inferred_type = RbType.unknown();
+
+                 var assign = new Ir.AssignStmt();
+                 assign.target_kind = Ir.AssignTargetKind.LOCAL;
+                 assign.target_name = target_name;
+                 assign.value = idx_call;
+                 destruct_stmts.add(assign);
+               }
+             } else {
+               call.block_params.add(Prism.Bridge.required_param_name(parser, bp_node));
+             }
+           }
+         }
+         call.iterator_block = lower_block(Prism.Bridge.block_body(blk));
+         for (int di = destruct_stmts.size - 1; di >= 0; di--) {
+           call.iterator_block.statements.insert(0, destruct_stmts.get(di));
+         }
+       }
+
         else if (blk.type == Prism.NodeType.BLOCK_ARGUMENT_NODE) {
           unowned Prism.Node? expr_node = Prism.Bridge.block_arg_expression(blk);
 
@@ -2164,6 +2200,8 @@ if (meta.var_type != null) {
 
       return call;
     }
+
+private int destruct_counter = 0;
 
     private string extract_symbol_or_string_key (Prism.Node k_node) {
       if (k_node.type == Prism.NodeType.SYMBOL_NODE) {

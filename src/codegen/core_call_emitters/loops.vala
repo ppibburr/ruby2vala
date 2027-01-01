@@ -88,6 +88,8 @@ namespace Ruby2Vala.Codegen {
 
           return ctx.stop("");
         }
+        
+        
 
         return ctx.emitted;
       });

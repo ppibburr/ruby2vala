@@ -116,7 +116,7 @@ namespace Ruby2Vala.Parser {
 // @src-line 88 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 var pkg = RubyRuntime.list_at (file_prog.packages, p_idx);
 // @src-line 89 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
-                if ((!(this._root_program.packages.contains (pkg)))) {
+                if ((!(RubyRuntime.list_contains (this._root_program.packages, pkg)))) {
 // @src-line 90 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                     this._root_program.packages.add (pkg);
                 }
@@ -257,11 +257,11 @@ namespace Ruby2Vala.Parser {
 // @src-line 183 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                                 dep = RubyRuntime.list_at (lines, l_idx).strip ();
 // @src-line 184 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
-                                if (((((((int64) dep.length) > 0) && (dep != "gee-0.8")) && (dep != "ruby_runtime")) && (!(this._root_program.packages.contains (dep))))) {
+                                if (((((((int64) dep.length) > 0) && (dep != "gee-0.8")) && (dep != "ruby_runtime")) && (!(RubyRuntime.list_contains (this._root_program.packages, dep))))) {
 // @src-line 186 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                                     try_attach_precompiled_lib (dep);
 // @src-line 187 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
-                                    if ((!(this._root_program.packages.contains (dep)))) {
+                                    if ((!(RubyRuntime.list_contains (this._root_program.packages, dep)))) {
                                         this._root_program.packages.add (dep);
                                     }
                                 }
@@ -272,11 +272,11 @@ namespace Ruby2Vala.Parser {
                         }
                     }
 // @src-line 195 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
-                    if ((!(this._root_program.packages.contains (vapi_path)))) {
+                    if ((!(RubyRuntime.list_contains (this._root_program.packages, vapi_path)))) {
                         this._root_program.packages.add (vapi_path);
                     }
 // @src-line 196 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
-                    if ((!(this._root_program.shared_libs.contains (so_path)))) {
+                    if ((!(RubyRuntime.list_contains (this._root_program.shared_libs, so_path)))) {
                         this._root_program.shared_libs.add (so_path);
                     }
 // @src-line 197 "/home/ppibburr/q/src/parser/ProjectLoader.rb"

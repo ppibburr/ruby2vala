@@ -1,8 +1,6 @@
 namespace Ruby2Vala.Sema {
   public class CollectionsCallInferer : CallInferer {
-    // Inside CollectionsCallInferer (alongside the `<<` / `push` / `add` handler)
     private Gee.HashMap<RbType, Gee.ArrayList<Ir.Expr> > pushed_args = new Gee.HashMap<RbType, Gee.ArrayList<Ir.Expr> > ();
-
 
     construct {
       description = "CallInferer for collections of ArrayList<T> and T[]";
@@ -12,19 +10,45 @@ namespace Ruby2Vala.Sema {
 
         var recv_type = ctx.recv_type;
         var call = ctx.call;
-        
+
+        if (recv_type != null && recv_type.kind == TypeKind.CLASS && recv_type.class_name != null &&
+            recv_type.class_name.has_prefix("Gee.ArrayList") && call.method_name != "add") {
+          var elem_t = RbType.dyn();
+          int lt = recv_type.class_name.index_of("<");
+          if (lt > 0 && recv_type.class_name.has_suffix(">")) {
+            var inner = recv_type.class_name.substring(lt + 1, recv_type.class_name.length - lt - 2);
+            inner = inner.replace("weak ", "").replace("unowned ", "").strip();
+            elem_t = Ruby2Vala.Parser.YardMeta.parse_type(inner);
+          }
+          recv_type = RbType.array_of(elem_t);
+        }
+
+        if (recv_type != null && (recv_type.kind == TypeKind.DYNAMIC || recv_type.kind == TypeKind.UNKNOWN)) {
+          if ((call.method_name == "include?" || call.method_name == "member?" || call.method_name == "contains") &&
+              call.args.size == 1) {
+            call.inferred_type = RbType.bool();
+            ctx.stop(call.inferred_type);
+            return;
+          }
+          if ((call.method_name == "length" || call.method_name == "size") && call.args.size == 0) {
+            call.inferred_type = RbType.int64();
+            ctx.stop(call.inferred_type);
+            return;
+          }
+        }
+
         if (is_enumerable_object(recv_type)) return;
 
-        // 4b. `.contains` / `.include?` on generic Gee.* classes (e.g. Gee.HashSet<string>)
+        // `.contains` / `.include?` on generic Gee.* classes (e.g. Gee.HashSet<string>)
         if (recv_type != null && recv_type.kind == TypeKind.CLASS &&
-            recv_type.class_name != null && recv_type.class_name.has_prefix ("Gee.") &&
+            recv_type.class_name != null && recv_type.class_name.has_prefix("Gee.") &&
             (call.method_name == "contains" || call.method_name == "include?") && call.args.size == 1) {
-          call.inferred_type = RbType.bool ();
-          ctx.stop (call.inferred_type);
+          call.inferred_type = RbType.bool();
+          ctx.stop(call.inferred_type);
           return;
         }
-        
-                // Support .each on Array, Vala arrays (string[]), GLib.List<T>, GLib.SList<T>, and Gee.ArrayList<T>
+
+        // Support .each on Array, Vala arrays (string[]), GLib.List<T>, GLib.SList<T>, and Gee.ArrayList<T>
         if (call.method_name == "each" && call.iterator_block != null && recv_type != null) {
           bool is_list_class = (recv_type.kind == TypeKind.CLASS && recv_type.class_name != null &&
                                 (recv_type.class_name.has_prefix("GLib.List") ||
@@ -60,37 +84,32 @@ namespace Ruby2Vala.Sema {
           }
         }
 
-       // Blockless `arr.each` -> `RubyRuntime.Enumerator<T>`
-       if (call.method_name == "each" && call.iterator_block == null && call.args.size == 0 && recv_type != null) {
-         bool is_gee_list = (recv_type.kind == TypeKind.CLASS && recv_type.class_name != null &&
-                             recv_type.class_name.has_prefix("Gee.ArrayList"));
-         if (recv_type.kind == TypeKind.ARRAY || is_gee_list) {
-           RbType elem_t = RbType.dyn();
-           if (recv_type.kind == TypeKind.ARRAY && recv_type.type_args.size > 0 && recv_type.type_args.get(0).kind != TypeKind.UNKNOWN) {
-             elem_t = recv_type.type_args.get(0).copy();
-           } else if (is_gee_list && recv_type.class_name != null) {
-             int lt = recv_type.class_name.index_of("<");
-             if (lt > 0 && recv_type.class_name.has_suffix(">")) {
-               var inner = recv_type.class_name.substring(lt + 1, recv_type.class_name.length - lt - 2);
-               inner = inner.replace("weak ", "").replace("unowned ", "").strip();
-               elem_t = Ruby2Vala.Parser.YardMeta.parse_type(inner);
-             }
-           }
-           var et = elem_t.as_nullable().to_vala_type();
-           call.inferred_type = new RbType(TypeKind.CLASS, @"RubyRuntime.Enumerator<$et>");
-           ctx.stop(call.inferred_type);
-           return;
-         }
-       }
-
-        
+        // Blockless `arr.each` -> `RubyRuntime.Enumerator<T>`
+        if (call.method_name == "each" && call.iterator_block == null && call.args.size == 0 && recv_type != null) {
+          bool is_gee_list = (recv_type.kind == TypeKind.CLASS && recv_type.class_name != null &&
+                              recv_type.class_name.has_prefix("Gee.ArrayList"));
+          if (recv_type.kind == TypeKind.ARRAY || is_gee_list) {
+            RbType elem_t = RbType.dyn();
+            if (recv_type.kind == TypeKind.ARRAY && recv_type.type_args.size > 0 && recv_type.type_args.get(0).kind != TypeKind.UNKNOWN) {
+              elem_t = recv_type.type_args.get(0).copy();
+            } else if (is_gee_list && recv_type.class_name != null) {
+              int lt = recv_type.class_name.index_of("<");
+              if (lt > 0 && recv_type.class_name.has_suffix(">")) {
+                var inner = recv_type.class_name.substring(lt + 1, recv_type.class_name.length - lt - 2);
+                inner = inner.replace("weak ", "").replace("unowned ", "").strip();
+                elem_t = Ruby2Vala.Parser.YardMeta.parse_type(inner);
+              }
+            }
+            var et = elem_t.as_nullable().to_vala_type();
+            call.inferred_type = new RbType(TypeKind.CLASS, @"RubyRuntime.Enumerator<$et>");
+            ctx.stop(call.inferred_type);
+            return;
+          }
+        }
 
         // 5. Collection operators & iterators on ArrayList<T> and T[]
         if (recv_type != null && (recv_type.kind == TypeKind.ARRAY || recv_type.kind == TypeKind.VALA_ARRAY)) {
-          // ... existing TypeKind.ARRAY `.contains` / `include?` handler stays right here!
-
           var elem_t = recv_type.type_args.size > 0 ? recv_type.type_args.get(0) : RbType.unknown();
-
 
           if (call.method_name == "<<" || call.method_name == "push" || call.method_name == "add") {
             if (call.args.size > 0) {
@@ -127,7 +146,6 @@ namespace Ruby2Vala.Sema {
             return;
           }
 
-
           if (call.method_name == "[]") {
             call.inferred_type = elem_t;
             ctx.stop(call.inferred_type);
@@ -154,7 +172,7 @@ namespace Ruby2Vala.Sema {
             ctx.stop(call.inferred_type);
             return;
           }
-          
+
           if (call.method_name == "index" && call.args.size == 1 && call.iterator_block == null) {
             var arg0 = call.args.get(0);
             if (recv_type.type_args.size > 0 &&
@@ -167,8 +185,6 @@ namespace Ruby2Vala.Sema {
             ctx.stop(idx_t);
             return;
           }
-
-          
 
           if (call.method_name == "join" && call.args.size <= 1) {
             call.inferred_type = RbType.string();
@@ -183,12 +199,14 @@ namespace Ruby2Vala.Sema {
             call.inferred_type = (recv_type.kind == TypeKind.VALA_ARRAY)
                                  ? RbType.vala_array_of(mapped_t)
                                  : RbType.array_of(mapped_t);
-            ctx.stop(call.inferred_type); return;
+            ctx.stop(call.inferred_type);
+            return;
           }
 
           if ((call.method_name == "find_all" || call.method_name == "select" || call.method_name == "filter") && call.iterator_block != null) {
             call.inferred_type = recv_type;
-            ctx.stop(call.inferred_type); return;
+            ctx.stop(call.inferred_type);
+            return;
           }
         }
       });
