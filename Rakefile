@@ -239,6 +239,9 @@ task :test => [:stdlib] do
 
   sh R2V_BIN, "run", "samples/opts.rb", "--", "-o", "report.txt", "-v", "-n", "4", "main.rb", "lib.rb"
   compile_sample("samples/test.rb")
+  
+  sh({ "GI_EXTENSION_PATH" => "samples:stdlib" }, "rake", "ruby", "samples/mri_showcase.rb")
+  
   Rake::Task[:declutter].invoke
 end
 
@@ -367,8 +370,8 @@ task :r2v_gi do
     "GI_TYPELIB_PATH"   => (all_dirs + [ENV["GI_TYPELIB_PATH"]]).compact.join(":"),
     "LD_LIBRARY_PATH"   => (all_dirs + [ENV["LD_LIBRARY_PATH"]]).compact.join(":")
   }
-  inc_flags = all_dirs.map { |d| "-I#{d}" }
-  sh env, "ruby", *inc_flags, script, *(args[1..] || [])
+  sh env, "ruby", "-r#{File.join(stdlib_dir, 'ruby_gi.rb')}", script, *(args[1..] || [])
+
   exit 0
 end
 

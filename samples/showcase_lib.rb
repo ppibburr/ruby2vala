@@ -100,3 +100,11 @@ class Pipeline < RubyFullObject
     return gen.to_data(nil)
   end
 end
+
+# @generic [T]
+# param a [Array<T>]
+# param b [Integer]
+# @return [T]
+def aget a, b
+  return a[b]
+end
