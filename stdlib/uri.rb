@@ -73,6 +73,44 @@ class URI < GLib::Object
     return GLib::Uri.unescape_string(str) || str
   end
   
+  # Decodes URL-encoded form data (`application/x-www-form-urlencoded`) into `[key, value]` pairs.
+  # Handles bare flags like `foo&bar` (as `["foo", ""]`, `["bar", ""]`) without GLib assertions.
+  # @param str [String]
+  # @param separator [String]
+  # @return [Array<Array<String>>]
+  def self.decode_www_form(str, separator = "&")
+    # @type [Array<Array<String>>]
+    out = []
+    return out if str.length == 0
+    parts = str.split(separator)
+    i = 0
+    while i < parts.length
+      part = parts[i]
+      if part.length > 0
+        eq = part.index("=")
+        # @type [String]
+        raw_k = ""
+        # @type [String]
+        raw_v = ""
+        if eq != nil && eq >= 0
+          raw_k = part[0, eq]
+          raw_v = part[eq + 1, part.length - eq - 1]
+        else
+          raw_k = part
+          raw_v = ""
+        end
+        k = decode_www_form_component(raw_k.gsub("+", " "))
+        v = decode_www_form_component(raw_v.gsub("+", " "))
+        pair = [k, v]
+        yield(pair) if block_given?
+        out << pair
+      end
+      i += 1
+    end
+    return out
+  end
+  
+  
   # @param query_ [String]
   # @param map [Hash<String,String>?]
   def self.parse_params query_, map = {}    

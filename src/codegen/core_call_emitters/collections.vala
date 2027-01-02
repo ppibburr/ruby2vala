@@ -34,7 +34,8 @@ namespace Ruby2Vala.Codegen {
         bool is_dyn_collection = (rkind == TypeKind.DYNAMIC && call.resolved_method == null);
 
         if (rkind == TypeKind.UNKNOWN && rcode != "ENV" && call.resolved_method == null &&
-            !(call.receiver is Ir.VarRefExpr && emitter.symtab.classes.has_key(rcode))) {
+            !(call.receiver is Ir.VarRefExpr && (emitter.symtab.classes.has_key(rcode) || rcode == "Array" || rcode == "Hash"))) {
+
           if (call.method_name == "<<" && call.args.size == 1) {
             var val = emitter.emit_expr(call.args.get(0));
             return ctx.stop(@"$rcode.add ($val)");
@@ -107,6 +108,15 @@ namespace Ruby2Vala.Codegen {
               return ctx.stop(@"RubyRuntime.to_strv ($rcode)");
             }
           }
+          
+          if (call.method_name == "to_h" && call.args.size == 0) {
+            var htype = call.inferred_type.to_vala_type();
+            var h_v = @"_toh_$(emitter.temp_counter++)";
+            emitter.emit_pre_stmt(@"var $h_v = new $htype ();");
+            emitter.emit_pre_stmt(@"foreach (var _pair in $rcode) { if (_pair.size >= 2) $h_v.set (_pair.get (0), _pair.get (1)); }");
+            return ctx.stop(h_v);
+          }
+
 
           if (call.method_name == "index" && call.args.size == 1 && call.iterator_block == null) {
             var item_code = emitter.emit_expr(call.args.get(0));

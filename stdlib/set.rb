@@ -3,9 +3,33 @@
 # @generic [T]
 # @namespace Ruby
 class Set < GLib::Object
+  <<~VALA
+    protected Gee.HashSet<T> __set;
+  VALA
+  
   def initialize
-    # @type [Gee.HashSet<T>]
-    @_set = Gee::HashSet.new
+    
+    <<~VALA
+      if (typeof (T) == typeof (int64)) {
+        this.__set = new Gee.HashSet<T> ((Gee.HashDataFunc<T>) GLib.int64_hash, (Gee.EqualDataFunc<T>) GLib.int64_equal);
+      } else {
+        this.__set = new Gee.HashSet<T> ();
+      }
+    VALA
+  end
+
+
+  class << self
+    # @generic [T]
+    # @param *args [T]
+    # @return [Set<T>]
+    def [](*args)
+      set = Set[T].new
+      for i in args
+        set.add i
+      end
+      return set
+    end
   end
 
   # @param item [T]
@@ -65,7 +89,6 @@ class Set < GLib::Object
     return res
   end
 
-
   # @return [RubyRuntime::Enumerator<T>]
   def each
     <<~VALA
@@ -76,16 +99,16 @@ class Set < GLib::Object
   # Union (`set_a | set_b`)
   # @param other [Set<T>]
   # @return [Set<T>]
-  def |(other) # <-- this method seems fine
+  def |(other)
     # @type [Set<T>]
-    outt = Set.new    # NOTE: can not use `out` yet, in vala is error, need to mangle
+    out = Set.new
     for x in @_set
-      outt.add(x)
+      out.add(x)
     end
     for y in other.to_a
-      outt.add(y)
+      out.add(y)
     end
-    return outt
+    return out
   end
 
   # Intersection (`set_a & set_b`)
@@ -93,12 +116,12 @@ class Set < GLib::Object
   # @return [Set<T>]
   def &(other)
     # @type [Set<T>]
-    outt = Set.new
+    out = Set.new
     other_items = other.to_a
     for x in @_set
-      outt.add(x) if other_items.contains(x)
+      out.add(x) if other_items.contains(x)
     end
-    return outt
+    return out
   end
 
   # Difference (`set_a - set_b`)
@@ -106,14 +129,14 @@ class Set < GLib::Object
   # @return [Set<T>]
   def -(other)
     # @type [Set<T>]
-    outt = Set.new
+    out = Set.new
     other_items = other.to_a
     for x in @_set
-      outt.add(x) unless other_items.contains(x)
+      out.add(x) unless other_items.contains(x)
     end
-    return outt
+    return out
   end
-
 end
 
-# as well, we'll ad TODO, why .size .empty didn't work
+# TODO: Allow `@_set.size` / `@_set.is_empty` directly without `.method(:size)` / `.method(:is_empty)`
+# when `Gee.Collection<T>` properties are accessed on generic Gee collections.

@@ -1,3 +1,6 @@
+require "set"
+require "uri"
+
 class Item
   # @return [String]
   attr_accessor :label
@@ -54,7 +57,14 @@ def merge_default_hash(k, h = {})
   return h
 end
 
-# 1. Default empty hash with nullable Hash<K,V>? annotation
+# @param out [Array<Integer>]
+# @return [Array<Integer>]
+def append_with_reserved_out_param(out = [])
+  out << 7
+  return out
+end
+
+# 1. Default empty hash & reserved Vala keyword parameter names (`out = []`)
 h1 = merge_default_hash("a")
 raise "default hash failed" unless h1["a"] == "ok"
 
@@ -62,6 +72,9 @@ raise "default hash failed" unless h1["a"] == "ok"
 existing_h = { "x" => "1" }
 h2 = merge_default_hash("b", existing_h)
 raise "passed hash failed" unless h2["x"] == "1" && h2["b"] == "ok"
+
+out_arr = append_with_reserved_out_param
+raise "reserved out default param failed" unless out_arr[0] == 7
 
 # 2. Empty `{}` and `[]` propagation through `||`, `||=`, and ternary `?:`
 # @type [Hash<String, String>?]
@@ -121,5 +134,25 @@ raise "PairBox[*args] failed" unless pb.count == 3
 
 ep = ExactPair[17, 25]
 raise "ExactPair[a, b] failed" unless ep.sum == 42
+
+# 5. `URI.decode_www_form`, `Array#to_h`, and `Hash[pairs]`
+pairs = URI.decode_www_form("foo&bar=hello+world&baz=1%2F2")
+raise "decode_www_form length failed" unless pairs.length == 3
+
+h_from_to_h = pairs.to_h
+raise "pairs.to_h failed" unless h_from_to_h["foo"] == "" && h_from_to_h["bar"] == "hello world" && h_from_to_h["baz"] == "1/2"
+
+h_from_hash_ctor = Hash[URI.decode_www_form("x=10&y")]
+raise "Hash[pairs] failed" unless h_from_hash_ctor["x"] == "10" && h_from_hash_ctor["y"] == ""
+
+# 6. Generic `Set[...]` type inference, `|`, `&`, `-`, `include?`, `size`, and `to_a`
+s1 = Set[1, 2, 3]
+s2 = Set[3, 4]
+raise "Set union failed" unless (s1 | s2).size == 4
+raise "Set intersection failed" unless (s1 & s2).to_a[0] == 3
+raise "Set difference failed" unless (s1 - s2).size == 2
+
+s3 = Set["a", "b"]
+raise "Set[String] failed" unless s3.include?("a") && s3.to_a[1] == "b"
 
 puts "test_initializers_and_defaults: ok"

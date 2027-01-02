@@ -44,13 +44,30 @@ class ClassAsReceiverCallInferer < CallInferer
       #    c) Generic type application: `Gee::HashSet[String]`, `Array[String]`, `Hash[String, Integer]`
       vref_recv = Ir::VarRefExpr.as?(call.receiver)
       if vref_recv != nil && call.method_name == "[]"
-        # Built-in collection initializers & type applications: `Array[]`, `Hash[]`, `Array[T]`, `Hash[K, V]`
+        # Built-in collection initializers & type applications: `Array[]`, `Hash[]`, `Array[T]`, `Hash[K, V]`, `Hash[pairs]`
         if vref_recv.name == "Array" || vref_recv.name == "Hash"
           if call.args.size == 0
             call.inferred_type = (vref_recv.name == "Array") ? RbType.array_of(RbType.dyn()) : RbType.hash_of(RbType.string(), RbType.dyn())
             ctx.stop(call.inferred_type)
             return
           end
+
+          # `Hash[[[k, v], ...]]` / `Hash[URI.decode_www_form(q)]`:
+          # NOTE (self-hosting): `TypeAnalyzer#infer_call` already inferred `call.args` before invoking
+          # `CallInferer`s, so read `call.args[0].inferred_type` directly instead of calling
+          # `ctx.analyzer.infer_expr(..., ctx.scope)` (`CallInferContext#scope` is `internal` and
+          # unavailable to external `.vala` package introspection).
+          if vref_recv.name == "Hash" && call.args.size == 1
+            arg0_t = call.args[0].inferred_type
+            if arg0_t.kind == TypeKind::ARRAY || arg0_t.kind == TypeKind::VALA_ARRAY
+              inner_t = arg0_t.type_args.size > 0 ? arg0_t.type_args[0] : RbType.dyn
+              pair_elem_t = ((inner_t.kind == TypeKind::ARRAY || inner_t.kind == TypeKind::VALA_ARRAY) && inner_t.type_args.size > 0) ? inner_t.type_args[0].copy : RbType.dyn
+              call.inferred_type = RbType.hash_of(pair_elem_t, pair_elem_t)
+              ctx.stop(call.inferred_type)
+              return
+            end
+          end
+
           # @type [Array<String>]
           raw_args = []
           a_idx = 0
@@ -74,35 +91,55 @@ class ClassAsReceiverCallInferer < CallInferer
 
         csym = ctx.analyzer.resolve_class_symbol(vref_recv.name)
         if csym != nil
+          # Detect generic type application (`Set[T]`, `Set[String]`) even when a generic class
+          # defines `def self.[]`.
+          # NOTE (self-hosting): reuse `extract_const_path(arg)` (which already handles `VarRefExpr`
+          # uppercase type names safely under `--lean`) instead of `String#get(0)` on `VarRefExpr#name`.
+          is_generic_type_app = false
+          if call.args.size > 0 && csym.decl.generic_params.size == call.args.size
+            all_type_refs = true
+            ti = 0
+            while ti < call.args.length
+              if extract_const_path(call.args[ti]) == nil
+                all_type_refs = false
+                break
+              end
+              ti += 1
+            end
+            is_generic_type_app = all_type_refs
+          end
+
           # a) Static `[]` (`get` / `_op_get` / `[]`) defined on the class
-          # @type [String?]
-          op_get_name = if csym.static_methods.has_key("get")
-                          "get"
-                        elsif csym.static_methods.has_key("_op_get")
-                          "_op_get"
-                        elsif csym.static_methods.has_key("[]")
-                          "[]"
-                        else
-                          nil
-                        end
-          if op_get_name != nil
-            # @type [RbType?]
-            rt = nil
-            if ctx.analyzer.do_resolved(rt, csym, call, nil, true, op_get_name, nil, true)
-              ctx.stop(rt) if rt != nil
+          if !is_generic_type_app
+            # @type [String?]
+            op_get_name = if csym.static_methods.has_key("get")
+                            "get"
+                          elsif csym.static_methods.has_key("_op_get")
+                            "_op_get"
+                          elsif csym.static_methods.has_key("[]")
+                            "[]"
+                          else
+                            nil
+                          end
+            if op_get_name != nil
+              # @type [RbType?]
+              rt = nil
+              if ctx.analyzer.do_resolved(rt, csym, call, nil, true, op_get_name, nil, true)
+                ctx.stop(rt) if rt != nil
+                return
+              end
+            end
+
+            # b) Empty typed array initializer: `SomeType[]`
+            if call.args.size == 0
+              elem_t = RbType.new(TypeKind::CLASS, csym.decl.name)
+              call.inferred_type = RbType.array_of(elem_t)
+              ctx.stop(call.inferred_type)
               return
             end
           end
 
-          # b) Empty typed array initializer: `SomeType[]`
-          if call.args.size == 0
-            elem_t = RbType.new(TypeKind::CLASS, csym.decl.name)
-            call.inferred_type = RbType.array_of(elem_t)
-            ctx.stop(call.inferred_type)
-            return
-          end
-
-          # c) Generic type application: `Gee::HashSet[String]`, `Box[Integer]`
+          # c) Generic type application: `Gee::HashSet[String]`, `Box[Integer]`, `Set[T]`
           # @type [Array<String>]
           gargs = []
           a_idx = 0
@@ -207,7 +244,7 @@ class ClassAsReceiverCallInferer < CallInferer
           end
 
 
-          # @type [RbType?]
+                    # @type [RbType?]
           rt = nil
           if ctx.analyzer.do_resolved(rt, csym, call, nil, true, name, RbType.new(TypeKind::CLASS, csym.decl.name), mr)
             ctx.stop(rt || RbType.new(TypeKind::CLASS, csym.decl.name))
@@ -215,8 +252,8 @@ class ClassAsReceiverCallInferer < CallInferer
           end
         end
       end
-      
-           # 8. Static class property & method call: `ClassName.prop` or `ClassName.some_method(...)`
+
+      # 8. Static class property & method call: `ClassName.prop` or `ClassName.some_method(...)`
       if vref_recv != nil
         cls_name = vref_recv.name
         csym = ctx.analyzer.resolve_class_symbol(cls_name)
@@ -245,7 +282,7 @@ class ClassAsReceiverCallInferer < CallInferer
           # @type [RbType?]
           rt = nil
           if ctx.analyzer.do_resolved(rt, csym, call, nil, true, nil, nil, true)
-            ctx.stop(rt)
+            ctx.stop(rt) if rt != nil
             return
           end
         else
@@ -255,13 +292,12 @@ class ClassAsReceiverCallInferer < CallInferer
             # @type [RbType?]
             rt = nil
             if ctx.analyzer.do_resolved(rt, nil, call, ns_m, true, nil, nil, true)
-              ctx.stop(rt)
+              ctx.stop(rt) if rt != nil
               return
             end
           end
         end
       end
-
 
     }
   end

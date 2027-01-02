@@ -320,6 +320,8 @@ namespace Ruby2Vala.Ir {
 
     public MethodDecl resolved_method {get; set;}
     public string? block_rest_param { get; set; default = null; }
+    public Gee.ArrayList<string> call_type_args { get; set; default = new Gee.ArrayList<string> (); }
+
     public string sane_method_name {
       owned get {
         //stdout.printf(@"MN: 4 $(Sema.sanitize_rb_ident(method_name));)\n");

@@ -2349,27 +2349,103 @@ namespace Ruby2Vala.Sema {
             }
           }
 
-          propagate_call_args(call, target);
+                    propagate_call_args(call, target);
 
+          if (target.generic_params.size > 0) {
+            var bindings = new Gee.HashMap<string, RbType> ();
+            int pos_i = 0;
+            for (int pi = 0; pi < target.params.size; pi++) {
+              var p = target.params[pi];
+              if (p.is_keyword || p.is_keyword_rest || p.name == target.block_param_name) continue;
+              if (p.is_rest) {
+                RbType? et = p.rb_type.element_type;
+                if (et == null && p.rb_type.type_args.size > 0) {
+                  et = p.rb_type.type_args.get(0);
+                }
+                if (et != null && et.kind == TypeKind.CLASS && et.class_name != null && target.generic_params.contains(et.class_name)) {
+                  var unified = RbType.unknown();
+                  for (int ai = pos_i; ai < call.args.size; ai++) {
+                    var a = call.args[ai];
+                    if (a is Ir.KeywordArgExpr || a is Ir.AssocSplatExpr || a is Ir.LambdaExpr) continue;
+                    RbType at = a.inferred_type;
+                    if (a is Ir.SplatExpr) {
+                      var sp_t = ((Ir.SplatExpr) a).expr.inferred_type;
+                      if (sp_t.element_type != null) {
+                        at = sp_t.element_type;
+                      } else if (sp_t.type_args.size > 0) {
+                        at = sp_t.type_args.get(0);
+                      } else {
+                        at = RbType.dyn();
+                      }
+                    }
+                    unified = RbType.unify(unified, at);
+                  }
+                  if (unified.kind != TypeKind.UNKNOWN) {
+                    bindings[et.class_name] = unified;
+                  }
+                }
+                break;
+              } else if (pos_i < call.args.size) {
+                var a = call.args[pos_i++];
+                if (p.rb_type.kind == TypeKind.CLASS && p.rb_type.class_name != null && target.generic_params.contains(p.rb_type.class_name)) {
+                  if (a.inferred_type.kind != TypeKind.UNKNOWN) {
+                    if (bindings.has_key(p.rb_type.class_name)) {
+                      bindings[p.rb_type.class_name] = RbType.unify(bindings[p.rb_type.class_name], a.inferred_type);
+                    } else {
+                      bindings[p.rb_type.class_name] = a.inferred_type.copy();
+                    }
+                  }
+                }
+              }
+            }
 
-          
+            call.call_type_args.clear();
+            foreach (var gp in target.generic_params) {
+              RbType bound = bindings.has_key(gp) ? bindings[gp] : RbType.dyn();
+              call.call_type_args.add(bound.to_generic_arg());
+            }
+          }
         }
-       // var foo = csym.full_name.replace("::", ".");
-       // stderr.printf("NEW: %s\n",foo);
-        call.inferred_type = infered_type ?? (target != null
-          ? target.return_type
-          : ((name == "new" && csym != null)
-              ? new RbType(TypeKind.CLASS, csym.full_name.replace("::", "."))
-              : RbType.unknown()));
 
+        RbType base_ret;
+        if (infered_type != null) {
+          base_ret = infered_type;
+        } else if (target != null) {
+          base_ret = target.return_type.copy();
+        } else if (name == "new" && csym != null) {
+          base_ret = new RbType(TypeKind.CLASS, csym.full_name.replace("::", "."));
+        } else {
+          base_ret = RbType.unknown();
+        }
+
+        if (target != null && target.generic_params.size > 0 && call.call_type_args.size == target.generic_params.size) {
+          if (base_ret.kind == TypeKind.CLASS && base_ret.class_name != null) {
+            string cname = base_ret.class_name;
+            for (int gi = 0; gi < target.generic_params.size; gi++) {
+              var gp = target.generic_params[gi];
+              var garg = call.call_type_args[gi];
+              if (cname == gp) {
+                base_ret = Ruby2Vala.Parser.YardMeta.parse_type(garg);
+                break;
+              }
+              cname = cname.replace(@"<$gp>", @"<$garg>")
+                           .replace(@"<$gp,", @"<$garg,")
+                           .replace(@", $gp>", @", $garg>")
+                           .replace(@", $gp,", @", $garg,");
+            }
+            base_ret.class_name = cname;
+          }
+        }
+
+        call.inferred_type = base_ret;
         rt = call.inferred_type;
         return true;
       }
 
-
       rt = null;
       return false;
     }
+
 
     public RbType infer_expr(Ir.Expr expr, Scope scope) {
       /*if (expr is Ir.ForStmt) {

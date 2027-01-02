@@ -1311,7 +1311,7 @@ current_class = null;
             if (!ptype.has_suffix("?") && ptype != "RbValue") {
               ptype += "?";
             }
-            string raw_pname = @"_arg_$pname";
+            string raw_pname = @"_arg_$(p.name)";
             pdef = " = null";
             deferred_param_stmts.add(@"var $pname = $raw_pname;");
             deferred_param_stmts.add(@"if ($pname == null) {");
@@ -1321,6 +1321,7 @@ current_class = null;
             deferred_param_stmts.add(@"    $pname = $def_code;");
             deferred_param_stmts.add("}");
             pname = raw_pname;
+
           } else {
             pdef = @" = $def_code";
           }
@@ -3225,7 +3226,14 @@ current_class = null;
 
         var rest_param = target.params[rest_idx];
         var target_elem_t = rest_param.rb_type.element_type ?? RbType.dyn();
-        var gee_vtype = to_gee_elem_type(target_elem_t);
+        string gee_vtype = to_gee_elem_type(target_elem_t);
+        if (target_elem_t.kind == TypeKind.CLASS && target_elem_t.class_name != null &&
+            target != null && target.generic_params.contains(target_elem_t.class_name)) {
+          int gp_idx = target.generic_params.index_of(target_elem_t.class_name);
+          if (gp_idx >= 0 && gp_idx < call.call_type_args.size) {
+            gee_vtype = call.call_type_args.get(gp_idx);
+          }
+        }
 
         if (remaining <= 0) {
           out_parts.add(@"new Gee.ArrayList<$gee_vtype> ()");

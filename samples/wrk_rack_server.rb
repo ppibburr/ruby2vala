@@ -103,13 +103,12 @@ server.mount_rack "/proc2", ->(env) {
 require 'uri'
 server.mount_rack("/json", nil) {|env|
   req = Rack::Request.from_env(env)
-  params = URI.parse_params(req.query_string) do |a|
+  params = Hash[URI.decode_www_form(req.query_string) do |a|
     if a[0] == "name"
       a[1] = "***" if a[1]=="larry"
     end
-    
-    next a
-  end
+  end]
+
   name = params["name"] || "Guest"
   payload = { greeting: "Hello, #{name}!", method: req.request_method }.to_json
 

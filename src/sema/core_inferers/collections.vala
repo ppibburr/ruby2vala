@@ -168,6 +168,20 @@ namespace Ruby2Vala.Sema {
             ctx.stop(call.inferred_type);
             return;
           }
+          
+          if (call.method_name == "to_h" && call.args.size == 0) {
+            if (elem_t.kind == TypeKind.ARRAY || elem_t.kind == TypeKind.VALA_ARRAY) {
+              var pair_elem_t = (elem_t.type_args.size > 0 && elem_t.type_args.get(0).kind != TypeKind.UNKNOWN)
+                                ? elem_t.type_args.get(0).copy()
+                                : RbType.dyn();
+              call.inferred_type = RbType.hash_of(pair_elem_t, pair_elem_t);
+            } else {
+              call.inferred_type = RbType.hash_of(RbType.string(), RbType.dyn());
+            }
+            ctx.stop(call.inferred_type);
+            return;
+          }
+
 
           if (call.method_name == "length" || call.method_name == "size") {
             call.inferred_type = RbType.int64();

@@ -138,11 +138,21 @@ namespace Ruby2Vala.Codegen {
 
 
         // Empty collection / typed array initializer: `Array[]`, `Hash[]`, `SomeType[]`
+        // Empty collection / typed array initializer / `Hash[pairs]`: `Array[]`, `Hash[]`, `Hash[pairs]`, `SomeType[]`
         if (call.receiver is Ir.VarRefExpr && call.method_name == "[]" && call.resolved_method == null) {
+          if (call.inferred_type.kind == TypeKind.HASH && call.args.size == 1) {
+            var pairs_code = emitter.emit_expr(call.args.get(0));
+            var htype = call.inferred_type.to_vala_type();
+            var h_v = @"_hinit_$(emitter.temp_counter++)";
+            emitter.emit_pre_stmt(@"var $h_v = new $htype ();");
+            emitter.emit_pre_stmt(@"foreach (var _pair in $pairs_code) { if (_pair.size >= 2) $h_v.set (_pair.get (0), _pair.get (1)); }");
+            return ctx.stop(h_v);
+          }
           if (call.inferred_type.kind == TypeKind.ARRAY || call.inferred_type.kind == TypeKind.HASH) {
             return ctx.stop(@"new $(call.inferred_type.to_vala_type ()) ()");
           }
         }
+
 
         // Constructor on generic type expression: `Gee::HashSet[String].new(...)`, `Array[String].new(...)`, `Hash[String, Integer].new(...)`
         if (call.receiver is Ir.CallExpr && ((Ir.CallExpr) call.receiver).method_name == "[]") {
@@ -311,9 +321,21 @@ namespace Ruby2Vala.Codegen {
         }
 
         // General method call fallback
-        var target_name = (call.resolved_method != null && call.resolved_method.emit_name != null)
+        // General method call fallback
+        // General method call fallback
+        string gen_call_suffix = "";
+        if (call.call_type_args.size > 0) {
+          var _cta = new string[call.call_type_args.size];
+          for (int _ci = 0; _ci < call.call_type_args.size; _ci++) {
+            _cta[_ci] = call.call_type_args[_ci];
+          }
+          gen_call_suffix = @"<$(string.joinv (", ", _cta))>";
+        }
+        var target_name = ((call.resolved_method != null && call.resolved_method.emit_name != null)
                           ? call.resolved_method.emit_name
-                          : Sema.sanitize_rb_ident(call.method_name);
+                          : Sema.sanitize_rb_ident(call.method_name)) + gen_call_suffix;
+
+
 
         if (call.receiver is Ir.VarRefExpr) {
           var raw_recv = ((Ir.VarRefExpr) call.receiver).name;
