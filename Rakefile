@@ -449,3 +449,16 @@ task :tar => [:declutter] do
   puts "Created #{archive}"
 end
 
+task :wrk do
+  args = consume_cli_args
+  port = args[0] ||= 9292
+  workers = args[1] ||= 4
+  
+  workers = 4 if workers < 1 || workers > 5
+  port    = 9292 if port < 80
+  
+  
+  sh R2V_BIN, "build", "#{o="samples/wrk_rack_server"}.rb"
+  sh o, port.to_s, workers.to_s
+end
+
