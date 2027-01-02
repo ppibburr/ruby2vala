@@ -268,6 +268,13 @@ namespace Ruby2Vala.Ir {
     public Expr value { get; set; }
   }
 
+  public class InlineAssignExpr : Expr {
+    public string target_name { get; set; }
+    public AssignTargetKind target_kind { get; set; }
+    public bool is_first_declaration { get; set; }
+    public Expr value { get; set; }
+  }
+
 
   public enum AssignTargetKind { LOCAL, IVAR, CVAR }
 

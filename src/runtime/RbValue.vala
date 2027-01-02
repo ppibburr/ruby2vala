@@ -1,5 +1,4 @@
 namespace RubyRuntime {
-
   public class RbValue {
     private enum Tag { NIL, INT, FLOAT, BOOL, STRING, OBJECT, INSTANCE }
     private Tag _tag = Tag.NIL;
@@ -339,5 +338,41 @@ namespace RubyRuntime {
 
   }
   
-  
+  // =========================================================================
+  // 5. Process Exit Lifecycle (`exit`, `exit!`, `at_exit`) & Subprocess Status
+  // =========================================================================
+  public delegate void ExitFunc ();
+  private class ExitHook : GLib.Object {
+    public ExitFunc fn;
+    public ExitHook (owned ExitFunc fn) {
+      this.fn = (owned) fn;
+    }
+  }
+  private static Gee.ArrayList<ExitHook>? _at_exit_hooks = null;
+  public static int64 last_status = 0;
+
+  public static void at_exit (owned ExitFunc fn) {
+    if (_at_exit_hooks == null) {
+      _at_exit_hooks = new Gee.ArrayList<ExitHook> ();
+    }
+    _at_exit_hooks.add (new ExitHook ((owned) fn));
+  }
+
+  public static void run_at_exit () {
+    if (_at_exit_hooks == null) return;
+    while (_at_exit_hooks.size > 0) {
+      var hook = _at_exit_hooks.remove_at (_at_exit_hooks.size - 1);
+      hook.fn ();
+    }
+  }
+
+  public static void exit (int status = 0) {
+    run_at_exit ();
+    GLib.Process.exit (status);
+  }
+
+  public static void exit_bang (int status = 1) {
+    GLib.Process.exit (status);
+  }
+ 
 }

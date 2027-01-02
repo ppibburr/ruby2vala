@@ -237,9 +237,9 @@ namespace Ruby2Vala {
       call_inferer = new Sema.ProcessCallInferer();
     }
 
+    // $$ $?
     internal override RbType? infer_expr(Sema.TypeAnalyzer ta, Ir.Expr expr, Sema.Scope scope) {
       if (expr is Ir.GlobalRefExpr) {
-        bool matched = false;
         var g = (Ir.GlobalRefExpr) expr;
 
         if (g.name == "$$") {
@@ -247,19 +247,26 @@ namespace Ruby2Vala {
           g.inferred_type = RbType.int64();
           return g.inferred_type;
         }
+        if (g.name == "$?") {
+          g.inferred_type = RbType.int64();
+          return g.inferred_type;
+        }
         return null;
       }
       return null;
     }
-
+    
+    // $$ $?
     internal override string? emit_expr_unwrapped(Codegen.ValaEmitter emitter, Ir.Expr expr) {
       if (expr is Ir.GlobalRefExpr) {
         var g = (Ir.GlobalRefExpr) expr;
 
         if (g.name == "$$") return "((int64) Posix.getpid ())";
+        if (g.name == "$?") return "RubyRuntime.last_status";
       }
       return null;
     }
+
 
   }
 

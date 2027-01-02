@@ -41,6 +41,9 @@ class IO < RubyFullObject
 
   attr_accessor :lineno
   attr_accessor :sync
+  
+  # @return [CInt64]
+  attr_reader :pid
 
   # @param in_stream [GLib.InputStream?]
   # @param out_stream [GLib.OutputStream?]
@@ -49,6 +52,10 @@ class IO < RubyFullObject
     @io_stream = io_stream
     @in_stream = in_stream
     @out_stream = out_stream
+
+    # @type [GLib::Subprocess?]
+    @subproc = nil
+    @pid = 0
 
     if @io_stream != nil
       @in_stream = @io_stream.get_input_stream if @in_stream == nil
@@ -85,7 +92,12 @@ class IO < RubyFullObject
     @din.close if @din != nil
     @dout.close if @dout != nil
     @io_stream.close if @io_stream != nil
+    if @subproc != nil
+      @subproc.wait
+      RubyRuntime.last_status = Int64 >> @subproc.get_exit_status
+    end
   end
+
 
   # @return [void]
   def flush
@@ -284,5 +296,38 @@ class IO < RubyFullObject
     b = getbyte
     return nil if b < 0
     return "#{b.chr}"
+  end
+  
+  # @param sub [GLib.Subprocess]
+  # @return [void]
+  def attach_subprocess(sub)
+    @subproc = sub
+    id_str = sub.get_identifier
+    @pid = id_str != nil ? id_str.to_i : 0
+  end
+  
+  
+  # @param cmd [String]
+  # @param mode [String]
+  # @return [Ruby::IO]
+  def self.popen(cmd, mode = "r")
+    flags = GLib::SubprocessFlags::NONE
+    if mode.include?("w") || mode.include?("+")
+      flags = GLib::SubprocessFlags::STDIN_PIPE | GLib::SubprocessFlags::STDOUT_PIPE
+    else
+      flags = GLib::SubprocessFlags::STDOUT_PIPE
+    end
+    #argv = ["/bin/sh", "-c", cmd]
+    sub = GLib::Subprocess.new(flags, "/bin/sh", "-c", cmd)
+    io = IO.new(sub.get_stdout_pipe, sub.get_stdin_pipe)
+    io.attach_subprocess(sub)
+    if block_given?
+      begin
+        yield(io)
+      ensure
+        io.close
+      end
+    end
+    return io
   end
 end

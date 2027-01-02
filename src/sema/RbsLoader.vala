@@ -85,13 +85,16 @@ namespace Ruby2Vala.Sema {
         }
 
         if (line.has_prefix("def ")) {
-          apply_rbs_def(line, cur_cls, pending_vala_name, symtab);
+          var cur_ns = ns_stack.size > 0 ? string.joinv(".", ns_stack.to_array()) : null;
+          apply_rbs_def(line, cur_cls, cur_ns, pending_vala_name, symtab);
           pending_vala_name = null;
         }
+
       }
     }
 
-    private static void apply_rbs_def (string line, ClassSymbol? csym, string? vala_name_hint, SymbolTable symtab) {
+    private static void apply_rbs_def (string line, ClassSymbol? csym, string? cur_ns, string? vala_name_hint, SymbolTable symtab) {
+
       var body = line.substring(4).strip();
       bool is_static = false;
       if (body.has_prefix("self.")) {
@@ -119,11 +122,19 @@ namespace Ruby2Vala.Sema {
             map[rb_name] = m;
           }
         }
-      } else if (symtab.global_methods.has_key(lookup_name)) {
-        m = symtab.global_methods[lookup_name];
-      } else if (symtab.global_methods.has_key(rb_name)) {
-        m = symtab.global_methods[rb_name];
+      } else {
+        var q_lookup = (cur_ns != null && cur_ns.length > 0 && !lookup_name.contains("."))
+                       ? @"$cur_ns.$lookup_name"
+                       : lookup_name;
+        if (symtab.global_methods.has_key(q_lookup)) {
+          m = symtab.global_methods[q_lookup];
+        } else if (symtab.global_methods.has_key(lookup_name)) {
+          m = symtab.global_methods[lookup_name];
+        } else if (symtab.global_methods.has_key(rb_name)) {
+          m = symtab.global_methods[rb_name];
+        }
       }
+
 
       if (m == null) return;
 
@@ -192,13 +203,16 @@ namespace Ruby2Vala.Sema {
             del_nullable = true;
             del_name = del_name.substring(0, del_name.length - 1).strip();
           }
-          if (!del_name.contains(".") && csym != null &&
-              csym.decl.namespace_name != null && csym.decl.namespace_name.length > 0) {
-            var qdel = @"$(csym.decl.namespace_name).$del_name";
+          var ns_prefix = (csym != null && csym.decl.namespace_name != null && csym.decl.namespace_name.length > 0)
+                          ? csym.decl.namespace_name
+                          : cur_ns;
+          if (!del_name.contains(".") && ns_prefix != null && ns_prefix.length > 0) {
+            var qdel = @"$ns_prefix.$del_name";
             if (symtab.delegates.has_key(qdel)) {
               del_name = qdel;
             }
           }
+
 
           var blk_p = m.params.get(p_idx);
           if (blk_p.rb_type == null) blk_p.rb_type = RbType.unknown();

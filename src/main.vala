@@ -1229,6 +1229,7 @@ public class R2VMain : GLib.Object {
             stderr.printf ("%s: %s\n", RubyRuntime._program_ ?? "ruby2vala", _err.message);
             return 1;
         }
+        RubyRuntime.run_at_exit ();
         return 0;
     }
 

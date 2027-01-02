@@ -452,6 +452,16 @@ namespace Ruby2Vala.Sema {
        if (lt > 0) name = name.substring(0, lt).strip();
        if (symtab.delegates.has_key(name)) return symtab.delegates[name];
 
+       if (!name.contains(".")) {
+         var suffix = @".$name";
+         foreach (var entry in symtab.delegates.entries) {
+           if (entry.key.has_suffix(suffix)) {
+             return entry.value;
+           }
+         }
+       }
+
+
       int dot = name.last_index_of(".");
       if (dot >= 0) {
         var short_name = name.substring(dot + 1);
@@ -2155,6 +2165,7 @@ namespace Ruby2Vala.Sema {
     }
 
     private RbType infer_call (Ir.CallExpr call, Scope scope) {
+      last_scope = scope;
       foreach (var arg in call.args) {
         infer_expr(arg, scope);
       }
@@ -2232,6 +2243,7 @@ namespace Ruby2Vala.Sema {
       return null;
     }
 
+    private Scope? last_scope = null;
     public bool do_resolved (
       out RbType? rt,
       ClassSymbol? csym,
@@ -2299,7 +2311,11 @@ namespace Ruby2Vala.Sema {
               current_method.can_throw = true;
             }
           }
+
           propagate_call_args(call, target);
+
+
+          
         }
        // var foo = csym.full_name.replace("::", ".");
        // stderr.printf("NEW: %s\n",foo);
@@ -2570,10 +2586,19 @@ namespace Ruby2Vala.Sema {
        var vref = (Ir.VarRefExpr) expr;
        var owner_cls = current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null);
 
+       if (vref.name == "$?") {
+         vref.inferred_type = RbType.int64();
+         return vref.inferred_type;
+       }
+
+
+
        if (vref.name == "self" && owner_cls != null) {
          vref.inferred_type = new RbType(TypeKind.CLASS, owner_cls.decl.name);
          return vref.inferred_type;
        }
+       
+       
 
              if (vref.kind == Ir.AssignTargetKind.LOCAL) {
          vref.inferred_type = scope.lookup_local(vref.name) ?? RbType.unknown();
@@ -2781,10 +2806,26 @@ namespace Ruby2Vala.Sema {
           bin.inferred_type = RbType.string();
           return bin.inferred_type;
         }
+        
+        // Bitwise flags operations (`|`, `&`, `^`) on Vala enums
+        if (lt.kind == TypeKind.CLASS && lt.class_name != null &&
+            (bin.op == "|" || bin.op == "&" || bin.op == "^")) {
+          var lsym = resolve_class_symbol(lt.class_name);
+          if (lsym != null && (lsym.is_enum || lsym.decl.is_enum)) {
+            bin.inferred_type = lt.copy();
+            return bin.inferred_type;
+          }
+        }
+
+
 
         // Class operator overloading (`+`, `-`, `*`, `/`, `%`, `<<`, `>>`, `<`, `<=`, `>`, `>=`, `<=>`)
-        if (lt.kind == TypeKind.CLASS && lt.class_name != null) {
+        // Class operator overloading (`+`, `-`, `*`, `/`, `%`, `<<`, `>>`, `<`, `<=`, `>`, `>=`, `<=>`)
+        if (lt.kind == TypeKind.CLASS && lt.class_name != null &&
+            lt.class_name != "int64" && lt.class_name != "double" &&
+            !is_c_scalar_class(lt)) {
           var op_fn = operator_method_name(bin.op);
+
           //var op_m = (op_fn != null) ? resolve_method(lt, op_fn) : null;
           var op_m = (op_fn != null) ? resolve_operator_method(lt, op_fn, rt) : null;
           if (op_m != null && op_m.params.size >= 1) {
@@ -2796,6 +2837,8 @@ namespace Ruby2Vala.Sema {
             bin.inferred_type = op_m.return_type;
             return bin.inferred_type;
           }
+
+
 
           // Derive `<`, `<=`, `>`, `>=`, `==`, `!=` from `<=>` (`_op_cmp`) or Vala `compare(...)`
           if (bin.op == "<" || bin.op == "<=" || bin.op == ">" || bin.op == ">=" ||
@@ -2812,6 +2855,13 @@ namespace Ruby2Vala.Sema {
             }
           }
         }
+        
+        if (bin.op == "<=>") {
+          bin.inferred_type = RbType.int64();
+          return bin.inferred_type;
+        }
+
+
 
 
 
@@ -2902,6 +2952,31 @@ namespace Ruby2Vala.Sema {
         sup.inferred_type = new RbType(TypeKind.VOID);
         return sup.inferred_type;
       }
+
+      if (expr is Ir.InlineAssignExpr) {
+        var ia = (Ir.InlineAssignExpr) expr;
+        var val_type = infer_expr(ia.value, scope);
+        if (ia.target_kind == Ir.AssignTargetKind.LOCAL) {
+          ia.is_first_declaration = !scope.has_local(ia.target_name);
+          scope.define_or_unify(ia.target_name, val_type);
+          ia.inferred_type = scope.lookup_local(ia.target_name) ?? val_type;
+          if (ia.inferred_type.kind == TypeKind.DYNAMIC && ia.value.cast_to == null &&
+              needs_cast(val_type, ia.inferred_type)) {
+            ia.value.cast_to = ia.inferred_type;
+          }
+        } else {
+          bool is_static = (ia.target_kind == Ir.AssignTargetKind.CVAR);
+          assign_class_ivar(ia.target_name, val_type, is_static);
+          var owner_cls = current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null);
+          var fname = is_static ? ia.target_name.replace("@@", "_s_") : ia.target_name.replace("@", "_");
+          ia.inferred_type = (owner_cls != null && owner_cls.fields.has_key(fname))
+                             ? owner_cls.fields[fname].rb_type
+                             : val_type;
+        }
+        return ia.inferred_type;
+      }
+
+
 
       if (expr is Ir.CompoundAssignExpr) {
         var ca = (Ir.CompoundAssignExpr) expr;
@@ -3398,6 +3473,8 @@ namespace Ruby2Vala.Sema {
       if (lt > 0) {
         name = name.substring (0, lt).strip();
       }
+      if (symtab.classes.has_key(@"Ruby.$name")) return symtab.classes[@"Ruby.$name"];
+
       if (symtab.classes.has_key (name)) return symtab.classes[name];
 
       if (current_class != null && current_class.decl.namespace_name != null &&
@@ -3476,6 +3553,10 @@ namespace Ruby2Vala.Sema {
       if (symtab.global_methods.has_key (method_name)) {
         return symtab.global_methods[method_name];
       }
+      if (method_name.contains (".") && symtab.global_methods.has_key (@"Ruby.$method_name")) {
+        return symtab.global_methods[@"Ruby.$method_name"];
+      }
+      
       return null;
     }
 

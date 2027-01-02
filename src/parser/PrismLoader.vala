@@ -1767,18 +1767,24 @@ if (meta.var_type != null) {
       case Prism.NodeType.GLOBAL_VARIABLE_READ_NODE: {
         //stdout.printf(@"GLOBAL_0: $(Prism.Bridge.var_read_name(parser, node))\n");
         var name = Prism.Bridge.var_read_name(parser, node);
+        //stderr.printf("GVAR: %s\n",name);
         var v = new Ir.VarRefExpr();
         v.kind = Ir.AssignTargetKind.LOCAL;
 
         if (name == "$0") {
-
           v.name = "_rb_progname";
           v.inferred_type = RbType.string();
-
         }
+        else if (name == "$?" || Prism.Bridge.slice(node.location).strip() == "$?") {
+          v.name = "$?";
+          v.inferred_type = RbType.int64();
+        }
+
         else {
+          v.name = name;
           v.inferred_type = RbType.unknown();
         }
+
 
 
         return v;
@@ -1964,10 +1970,33 @@ if (meta.var_type != null) {
         bin.right = lower_expr(Prism.Bridge.or_right(node));
         return bin;
       }
+      
+      case Prism.NodeType.LOCAL_VARIABLE_WRITE_NODE:
+      case Prism.NodeType.INSTANCE_VARIABLE_WRITE_NODE:
+      case Prism.NodeType.CLASS_VARIABLE_WRITE_NODE: {
+        var ia = new Ir.InlineAssignExpr();
+        if (node.type == Prism.NodeType.LOCAL_VARIABLE_WRITE_NODE) {
+          ia.target_kind = Ir.AssignTargetKind.LOCAL;
+          ia.target_name = Prism.Bridge.local_write_name(parser, node);
+          ia.value = lower_expr(Prism.Bridge.local_write_value(node));
+        } else if (node.type == Prism.NodeType.INSTANCE_VARIABLE_WRITE_NODE) {
+          ia.target_kind = Ir.AssignTargetKind.IVAR;
+          ia.target_name = Prism.Bridge.ivar_write_name(parser, node);
+          ia.value = lower_expr(Prism.Bridge.ivar_write_value(node));
+        } else {
+          ia.target_kind = Ir.AssignTargetKind.CVAR;
+          ia.target_name = Prism.Bridge.cvar_write_name(parser, node);
+          ia.value = lower_expr(Prism.Bridge.cvar_write_value(node));
+        }
+        return ia;
+      }
+
+
 
       default:
         return new Ir.LiteralExpr(RbType.unknown(), Prism.Bridge.slice(node.location));
       }
+
     }
 
     private string flatten_constant_path (Prism.Node node) {
@@ -2222,8 +2251,9 @@ private int destruct_counter = 0;
     private bool is_binary_op(string op) {
       return op == "+" || op == "-" || op == "*" || op == "/" || op == "%" ||
              op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" ||
-             op == "=~" || op == "!~";
+             op == "=~" || op == "!~" || op == "|" || op == "&" || op == "^";
     }
+
 
 
     private Ir.MethodDecl build_extern_method (YardMeta meta) {

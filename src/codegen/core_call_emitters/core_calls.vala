@@ -277,6 +277,16 @@ namespace Ruby2Vala.Codegen {
           return ctx.emitted;
         }
 
+        if (call.method_name == "<=>" && call.args.size == 1 && call.resolved_method == null) {
+          var rhs_code = emitter.emit_expr(call.args.get(0));
+          if (call.receiver.inferred_type.kind == TypeKind.STRING) {
+            return ctx.stop(@"((int64) strcmp ($(ctx.rcode), $rhs_code))");
+          }
+          return ctx.stop(@"((int64) (($(ctx.rcode) > $rhs_code ? 1 : 0) - ($(ctx.rcode) < $rhs_code ? 1 : 0)))");
+        }
+
+
+
         // Static self.method() inside a static method
         var args_code = emitter.emit_call_arg_list(ctx.call);
 

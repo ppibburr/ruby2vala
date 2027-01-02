@@ -232,7 +232,7 @@ namespace RubyRuntime {
 // @src-line 189 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     if ((spec == null)) {
 // @src-line 190 "/home/ppibburr/q/src/runtime/OptionParser.rb"
-                        throw new RubyError.RUNTIME (("invalid option: " + flag_name));
+                        throw new RubyError.RUNTIME ("%s", ("invalid option: " + flag_name));
                     }
 // @src-line 193 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                     if (spec.takes_arg) {
@@ -258,7 +258,7 @@ namespace RubyRuntime {
                                     }
                                 } else {
 // @src-line 202 "/home/ppibburr/q/src/runtime/OptionParser.rb"
-                                    throw new RubyError.RUNTIME (("missing argument: " + flag_name));
+                                    throw new RubyError.RUNTIME ("%s", ("missing argument: " + flag_name));
                                 }
                             }
                         }
@@ -285,7 +285,7 @@ namespace RubyRuntime {
 // @src-line 216 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                             if ((spec == null)) {
 // @src-line 217 "/home/ppibburr/q/src/runtime/OptionParser.rb"
-                                throw new RubyError.RUNTIME (("invalid option: " + flag_name));
+                                throw new RubyError.RUNTIME ("%s", ("invalid option: " + flag_name));
                             }
 // @src-line 220 "/home/ppibburr/q/src/runtime/OptionParser.rb"
                             if (spec.takes_arg) {
@@ -319,7 +319,7 @@ namespace RubyRuntime {
                                             pos = ((int64) arg.length);
                                         } else {
 // @src-line 233 "/home/ppibburr/q/src/runtime/OptionParser.rb"
-                                            throw new RubyError.RUNTIME (("missing argument: " + flag_name));
+                                            throw new RubyError.RUNTIME ("%s", ("missing argument: " + flag_name));
                                         }
                                     }
                                 }

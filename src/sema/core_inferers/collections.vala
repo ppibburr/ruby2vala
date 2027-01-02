@@ -147,10 +147,18 @@ namespace Ruby2Vala.Sema {
           }
 
           if (call.method_name == "[]") {
+            if (call.args.size == 1 && call.args.get(0) is Ir.RangeExpr) {
+              call.inferred_type = (recv_type.kind == TypeKind.VALA_ARRAY)
+                                   ? RbType.array_of(elem_t)
+                                   : recv_type.copy();
+              ctx.stop(call.inferred_type);
+              return;
+            }
             call.inferred_type = elem_t;
             ctx.stop(call.inferred_type);
             return;
           }
+
 
           if (call.method_name == "[]=" && call.args.size >= 2) {
             if (ctx.analyzer.needs_cast(call.args.get(1).inferred_type, elem_t)) {

@@ -25,6 +25,27 @@ namespace Ruby2Vala.Sema {
 // @src-line 24 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
                     ctx.stop (RbType.@int64 ());
                 }
+// @src-line 27 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                if ((ctx.call.receiver == null)) {
+// @src-line 28 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                    if ((((ctx.call.method_name == "exit") || (ctx.call.method_name == "exit!")) && (((int64) ctx.call.args.size) <= 1))) {
+// @src-line 29 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                        ctx.stop (new Ruby2Vala.RbType (Ruby2Vala.TypeKind.VOID));
+// @src-line 30 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                        return;
+                    }
+// @src-line 33 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                    if ((((ctx.call.method_name == "at_exit") && (ctx.call.iterator_block != null)) && (((int64) ctx.call.args.size) == 0))) {
+// @src-line 34 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                        var bscope = new Scope (ctx.scope);
+// @src-line 35 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                        ctx.analyzer.analyze_block (ctx.call.iterator_block, bscope, false);
+// @src-line 36 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                        ctx.stop (new Ruby2Vala.RbType (Ruby2Vala.TypeKind.VOID));
+// @src-line 37 "/home/ppibburr/q/src/sema/core_inferers/process.rb"
+                        return;
+                    }
+                }
             });
         }
 

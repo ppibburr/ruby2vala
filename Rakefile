@@ -3,11 +3,12 @@ require "fileutils"
 R2V_BIN = "./build/ruby2vala"
 
 STDLIB_SOURCES = %w[
-  stdlib/io.rb stdlib/file.rb stdlib/dir.rb stdlib/set.rb
+  stdlib/io.rb stdlib/open3.rb stdlib/file.rb stdlib/dir.rb stdlib/set.rb
   stdlib/pathname.rb stdlib/uri.rb stdlib/time.rb stdlib/stringio.rb
   stdlib/base64.rb stdlib/csv.rb stdlib/socket.rb stdlib/aserver.rb
   stdlib/rack.rb stdlib/rack_app.rb stdlib/webrick.rb stdlib/ansi.rb
 ].freeze
+
 
 def cli_flags
   flags = []
@@ -230,7 +231,8 @@ task :test => [:stdlib] do
     sh R2V_BIN, "run", test_rb
   end
 
-  %w[samples/test_io_dir.rb samples/foo.rb samples/time.rb].each do |sample|
+  build_stdlib_lib("samples/showcase_lib.rb")
+  %w[samples/test_io_dir.rb samples/foo.rb samples/time.rb samples/showcase_app.rb samples/gio_inspector.rb].each do |sample|
     bin = compile_sample(sample)
     sh bin
   end
@@ -405,6 +407,11 @@ task :declutter do
       FileUtils.rm_f(f)
       sh "git rm --ignore-unmatch -f #{f}"
     end
+  end
+  
+  %w{samples/libshowcase_lib.so samples/showcase_lib.vapi samples/showcase_lib.rbs samples/r2v_showcase_lib.h samples/Showcase-0.1.gir samples/Showcase-0.1.typelib}.each do |f|
+    FileUtils.rm_f(f)
+    sh "git rm --ignore-unmatch -f #{f}"
   end
 end
 

@@ -137,23 +137,13 @@ All stdlib modules are written in Ruby, compiled to native shared libraries (`li
 
 ### 1. Compiler Diagnostics & Source Maps
 - **Early Semantic Validation (`TypeAnalyzer.vala`)**: Catch invalid interface `@pre-req` satisfaction (`class E; include C` when `E` does not inherit from `C`'s prerequisite), invalid `super` calls with no ancestor method, and unreachable statements before invoking `valac`.
-- **Caret Column Pointers & Multi-Error `valac` Reporting**: Extend `CompileError` to render column caret (`^~~~`) underlines from `valac` spans and format all errors in multi-error builds.
 - **Native `#line` Directives**: Optionally emit Vala `#line <ruby_line> "<ruby_file>"` directives alongside `// @src-line` comments for native GDB/LLDB stack traces.
-
-### 2. Additional Standard Library Modules
-*   **`stdlib/pathname.rb`**: `Pathname` wrapping `GLib.File` / `File` / `Dir` with `/` path joining, `read`, `write`, `children`, and `relative_path_from`.
-*   **`stdlib/set.rb`**: `Set<T>` wrapping `Gee.HashSet<T>` with `add`, `include?`, union (`|`), intersection (`&`), difference (`-`), and blockless `.each => Enumerator<T>`.
-*   **`stdlib/uri.rb`**: `URI.parse`, `URI.encode_www_form_component`, and `URI.decode_www_form_component` backed by `GLib.Uri`.
-
-### 3. Language & Runtime Ergonomics
-*   **Destructured Block Parameters**: Multi-target unpacking in block arguments (`each_pair { |(k, v)| ... }`, `each_with_index { |(item, i)| ... }`).
-*   **Hash Blockless `.each => Enumerator<Gee.Map.Entry<K, V>>`**: Extend blockless `.each` to `Gee.HashMap<K, V>` (`hash.each.with_index`, `hash.each.map`).
-*   **Runtime `RbValue.from_tuple(...)` Helper**: Move `[status, headers, body]` tuple unboxing out of `stdlib/rack.rb`'s inline `<<~VALA` block into a reusable `RubyRuntime` helper.
 
 ## Current Capabilities & Architecture
 
 * **Self-Hosted Compiler Pipeline**: Core CLI orchestration (`src/main.rb`), YARD metadata extraction (`src/parser/YardParser.rb`), and project/dependency loading (`src/parser/ProjectLoader.rb`) are written in Ruby and compiled natively through `ruby2vala`.
 * **Rich Struct Lowering**: Supports symbol-only `Struct.new(:x, :y)`, keyword-default `Struct.new(host: "localhost", port: 8080)`, and class-header struct syntax (`class Point < { x: Integer, y: Integer }`) with positional, keyword, and mixed `[pos, kw: val]` initializers.
+* **Ergonomic Iterators & Runtime Helpers**: Supports destructured block parameters (`each_pair { |(k, v)| ... }`, `pairs.each { |(a, b)| ... }`), blockless `Hash#each => Enumerator<Gee.Map.Entry<K, V>>` (`.with_index`, auto-generic `.map`), and `RbValue` tuple unboxing helpers (`to_list`, `to_string_map`, `to_string_list`).
 * **Source-Mapped Multi-Error Diagnostics**: Maps `valac` and C compiler errors back to exact Ruby file paths and line numbers via `// @src-line` directives, displaying aligned `^~~~` caret pointers and multi-error summaries.
 * **Standard Library (`stdlib/`)**:
   * **Core I/O & Filesystem**: `IO`, `File`, `Dir`, `StringIO`, and `Pathname` (`+` / `/` path joining, file/directory predicates, `mkpath`, `children`, `read`, `write`).

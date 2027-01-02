@@ -104,7 +104,7 @@ namespace Ruby2Vala.Parser {
 // @src-line 79 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 if ((dep_path == null)) {
 // @src-line 80 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
-                    throw new RubyError.RUNTIME (("Cannot find required Ruby file '" + req + "' (required from " + abs_path + ")"));
+                    throw new RubyError.RUNTIME ("%s", ("Cannot find required Ruby file '" + req + "' (required from " + abs_path + ")"));
                 }
 // @src-line 82 "/home/ppibburr/q/src/parser/ProjectLoader.rb"
                 load_file_recursive (((string) (dep_path)), false);

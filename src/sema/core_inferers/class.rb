@@ -11,15 +11,23 @@ class ClassAsReceiverCallInferer < CallInferer
   # @return [String?]
   def extract_const_path(expr)
     return nil if expr == nil
-    vref = Ir::VarRefExpr.as?(expr)
-    return vref.name if vref != nil
-    cexpr = Ir::CallExpr.as?(expr)
-    if cexpr != nil && cexpr.args.size == 0
-      prefix = extract_const_path(cexpr.receiver)
-      return prefix != nil ? "#{prefix}.#{cexpr.method_name}" : cexpr.method_name
+
+    if expr.is_a?(Ruby2Vala::Ir::VarRefExpr)
+      # @type [Ruby2Vala.Ir.VarRefExpr]
+      vref = expr
+      if vref.name.length > 0
+        ch = vref.name.get(0)
+        if ch >= 65 && ch <= 90
+          return vref.name
+        end
+      end
+      return nil
     end
+
     return nil
   end
+
+
 
 
   def initialize
@@ -184,8 +192,20 @@ class ClassAsReceiverCallInferer < CallInferer
             ctx.stop(rt)
             return
           end
+        else
+          ns_m = ctx.analyzer.resolve_method(nil, "#{cls_name}.#{call.sane_method_name}")
+          #puts "HERE: #{cls_name}.#{call.sane_method_name}"
+          if ns_m != nil
+            # @type [RbType?]
+            rt = nil
+            if ctx.analyzer.do_resolved(rt, nil, call, ns_m, true, nil, nil, true)
+              ctx.stop(rt)
+              return
+            end
+          end
         end
       end
+
 
     }
   end

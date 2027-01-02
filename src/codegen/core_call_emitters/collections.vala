@@ -128,10 +128,20 @@ namespace Ruby2Vala.Codegen {
             }
             return ctx.stop(rcode);
           }
+          
+          
 
-          // Index read: arr[i]
+          // Index read or Range slice: arr[i] / arr[a..b]
           if (call.method_name == "[]" && call.args.size == 1) {
             var arg0 = call.args.get(0);
+            if (arg0 is Ir.RangeExpr) {
+              var rng = (Ir.RangeExpr) arg0;
+              var start_c = emitter.emit_expr(rng.start_expr);
+              var end_c = emitter.emit_expr(rng.end_expr);
+              return ctx.stop(rng.is_exclusive
+                ? @"RubyRuntime.list_slice_excl ($rcode, $start_c, $end_c)"
+                : @"RubyRuntime.list_slice_incl ($rcode, $start_c, $end_c)");
+            }
             var idx = emitter.emit_expr(arg0);
             bool pos_lit = (arg0 is Ir.LiteralExpr && arg0.inferred_type.kind == TypeKind.INT && !idx.has_prefix("-"));
             if (rkind == TypeKind.VALA_ARRAY) {
@@ -140,6 +150,7 @@ namespace Ruby2Vala.Codegen {
 
             return ctx.stop(pos_lit ? @"$rcode.get ((int) ($idx))" : @"RubyRuntime.list_at ($rcode, $idx)");
           }
+
 
           // Index write: arr[i] = val
           if (call.method_name == "[]=" && call.args.size == 2) {

@@ -320,12 +320,30 @@ if (matched_fd != null) {
           }
         }
         
+        if (call.method_name == "<=>" && call.args.size == 1) {
+          var cmp_m = analyzer.resolve_method(recv_type, "_op_cmp");
+          if (cmp_m != null) {
+            call.resolved_method = cmp_m;
+            call.inferred_type = cmp_m.return_type;
+          } else {
+            call.inferred_type = RbType.int64();
+          }
+          ctx.stop(call.inferred_type);
+          return;
+        }
 
-        // 9. User-defined instance or global method call
+        
+                // 9. User-defined instance, namespace, or global method call
         Ir.MethodDecl? target_method = analyzer.resolve_method(recv_type, call.sane_method_name);
+        if (target_method == null && call.receiver is Ir.VarRefExpr) {
+          var ns_name = ((Ir.VarRefExpr) call.receiver).name;
+          //stderr.printf("// 9. : ns, %s - call, %s\n", ns_name, call.sane_method_name);
+          target_method = analyzer.resolve_method(null, @"$ns_name.$(call.sane_method_name)");
+        }
         RbType? rt                   = null;
 
         if ((target_method!=null) && analyzer.do_resolved(out rt, null, call, target_method)) ctx.stop(rt);
+
       });
     }
   }

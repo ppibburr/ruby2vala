@@ -313,9 +313,11 @@ namespace Ruby2Vala.Sema {
 
       ClassSymbol csym;
 
+
       if (symtab.classes.has_key(ns_name)) {
         csym = symtab.classes[ns_name];
       }
+      
       else {
         var ir_ns = new Ir.ClassDecl();
         ir_ns.name = ns_name;

@@ -474,6 +474,7 @@ internal Ir.PropertyDecl? find_property_in_hierarchy(Ir.ClassDecl? cls, string n
      emit_line("return 1;");
      indent_level--;
      emit_line("}");
+     emit_line("RubyRuntime.run_at_exit ();");
      emit_line("return 0;");
      indent_level--;
      emit_line("}");
@@ -1541,7 +1542,7 @@ current_class = null;
         string msg = rs.message_expr != null ? emit_expr (rs.message_expr) : "\"RuntimeError\"";
 
         flush_pre_stmts();
-        emit_line(@"throw new $domain ($msg);");
+        emit_line(@"throw new $domain (\"%s\", $msg);");
         return;
       }
 
@@ -1790,6 +1791,7 @@ current_class = null;
         indent_level--;
         emit_line("}");
       }
+
       else if (stmt is Ir.CaseStmt) {
         emit_case_stmt((Ir.CaseStmt) stmt);
 
@@ -1931,10 +1933,18 @@ current_class = null;
 
         var code = emit_expr(es.expr);
         flush_pre_stmts();
-
         if (is_compound_or_or_assign || is_array_append || is_prop_setter || is_pre_stmt_index_setter) {
           // Statement already emitted via pre_stmts.
+          if (es.is_implicit_return && !in_closure_body && !in_r2v_main_run &&
+              current_method != null && current_method.return_type.kind != TypeKind.VOID) {
+            emit_line(@"return $code;");
+          }
         }
+
+
+
+
+
      else if (es.is_implicit_return) {
        if (in_closure_body && closure_return_type != null &&
            closure_return_type.kind != TypeKind.VOID && closure_return_type.kind != TypeKind.UNKNOWN &&
@@ -2035,6 +2045,8 @@ current_class = null;
       if (raw_code == "ARGV") raw_code = "RubyRuntime._argv_";
 
       if (expr is Ir.GlobalRefExpr) {
+        var gvar = ((Ir.GlobalRefExpr)expr).name;
+       // stderr.printf("gvar: %s\n",gvar);
         if (((Ir.GlobalRefExpr)expr).name == "$0") raw_code = "RubyRuntime._program_";
       }
 
@@ -2415,6 +2427,21 @@ current_class = null;
         return cat.str;
       }
 
+      if (expr is Ir.InlineAssignExpr) {
+        var ia = (Ir.InlineAssignExpr) expr;
+        var target = escape_vala_ident(format_target_var(ia.target_kind, ia.target_name));
+        var rhs = emit_expr(ia.value);
+        if (ia.target_kind == Ir.AssignTargetKind.LOCAL && ia.is_first_declaration) {
+          var vt = ia.inferred_type.to_vala_type();
+          string def_val = (ia.inferred_type.kind == TypeKind.INT || ia.inferred_type.kind == TypeKind.FLOAT ||
+                            ia.inferred_type.kind == TypeKind.CINT || Sema.TypeAnalyzer.is_c_scalar_class(ia.inferred_type))
+                           ? "0" : (ia.inferred_type.kind == TypeKind.BOOL ? "false" : "null");
+          emit_pre_stmt(@"$vt $target = $def_val;");
+        }
+        return @"($target = $rhs)";
+      }
+
+
       if (expr is Ir.CompoundAssignExpr) {
         var ca = (Ir.CompoundAssignExpr) expr;
         var target = format_target_var(ca.target_kind, ca.target_name);
@@ -2436,6 +2463,10 @@ current_class = null;
 
      if (expr is Ir.VarRefExpr) {
        var v = (Ir.VarRefExpr)expr;
+
+       if (v.name == "$?") {
+         return "RubyRuntime.last_status";
+       }
 
        if (v.name == "self") {
          if (current_class == null) {
@@ -2639,17 +2670,30 @@ current_class = null;
           return tmp;
         }
 
+        if ((bin.op == "==" || bin.op == "!=") &&
+            bin.left.inferred_type.kind == TypeKind.ARRAY &&
+            bin.right.inferred_type.kind == TypeKind.ARRAY) {
+          var l = emit_expr(bin.left);
+          var r = emit_expr(bin.right);
+          return bin.op == "==" ? @"RubyRuntime.list_eq ($l, $r)" : @"(!RubyRuntime.list_eq ($l, $r))";
+        }
 
-
-
-
-        
 
         if (bin.left.inferred_type.kind == TypeKind.DYNAMIC && bin.op == "+") {
           var l = emit_expr(bin.left);
           var r = emit_expr(bin.right);
           return @"$l.add ($r)";
         }
+
+     if (bin.op == "<=>") {
+       var l = emit_expr(bin.left);
+       var r = emit_expr(bin.right);
+       if (bin.left.inferred_type.kind == TypeKind.STRING) {
+         return @"((int64) strcmp ($l, $r))";
+       }
+       return @"((int64) (($l > $r ? 1 : 0) - ($l < $r ? 1 : 0)))";
+     }
+
 
         if (bin.op == "<" || bin.op == "<=" || bin.op == ">" || bin.op == ">=") {
           var l = emit_expr(bin.left);
@@ -2661,6 +2705,13 @@ current_class = null;
         }
 
 
+        if ((bin.op == "==" || bin.op == "!=") &&
+            bin.left.inferred_type.kind == TypeKind.ARRAY &&
+            bin.right.inferred_type.kind == TypeKind.ARRAY) {
+          var l = emit_expr(bin.left);
+          var r = emit_expr(bin.right);
+          return bin.op == "==" ? @"RubyRuntime.list_eq ($l, $r)" : @"(!RubyRuntime.list_eq ($l, $r))";
+        }
 
         // `x == nil` / `x != nil` -> `(x == null)` / `(x != null)`
         // `x == nil` / `x != nil` -> `(x == null)` / `(x != null)`

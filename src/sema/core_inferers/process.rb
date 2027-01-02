@@ -23,6 +23,21 @@ class ProcessCallInferer < CallInferer
         ctx.analyzer.ensure_package("posix");
         ctx.stop(RbType.int64());
       end
+      
+      if ctx.call.receiver == nil
+        if (ctx.call.method_name == "exit" || ctx.call.method_name == "exit!") && ctx.call.args.size <= 1
+          ctx.stop(Ruby2Vala::RbType.new(Ruby2Vala::TypeKind::VOID))
+          return
+        end
+
+        if ctx.call.method_name == "at_exit" && ctx.call.iterator_block != nil && ctx.call.args.size == 0
+          bscope = Scope.new(ctx.scope)
+          ctx.analyzer.analyze_block(ctx.call.iterator_block, bscope, false)
+          ctx.stop(Ruby2Vala::RbType.new(Ruby2Vala::TypeKind::VOID))
+          return
+        end
+      end
+
     }
   end
 end

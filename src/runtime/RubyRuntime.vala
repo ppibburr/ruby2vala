@@ -36,7 +36,35 @@ namespace RubyRuntime {
     return list.get (i);
   }
   
+  public static bool list_eq<G> (Gee.List<G> a, Gee.List<G> b) {
+    if (a == b) return true;
+    if (a.size != b.size) return false;
+    var eq = Gee.Functions.get_equal_func_for (typeof (G));
+    for (int i = 0; i < a.size; i++) {
+      if (!eq (a.get (i), b.get (i))) return false;
+    }
+    return true;
+  }
+
   
+  
+  public static Gee.ArrayList<G> list_slice_incl<G> (Gee.List<G> list, int64 start, int64 end) {
+    var res = new Gee.ArrayList<G> ();
+    int64 len = (int64) list.size;
+    int64 s = start < 0 ? len + start : start;
+    int64 e = end < 0 ? len + end : end;
+    if (s < 0) s = 0;
+    if (e >= len) e = len - 1;
+    for (int64 i = s; i <= e; i++) {
+      res.add (list.get ((int) i));
+    }
+    return res;
+  }
+
+  public static Gee.ArrayList<G> list_slice_excl<G> (Gee.List<G> list, int64 start, int64 end) {
+    return list_slice_incl<G> (list, start, end - 1);
+  }
+
   
   public static string[] _argv_;
   public static string _program_;
