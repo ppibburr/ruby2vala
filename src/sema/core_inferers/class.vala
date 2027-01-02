@@ -46,204 +46,284 @@ namespace Ruby2Vala.Sema {
                 }
 // @src-line 39 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                 var call = ctx.call;
-// @src-line 42 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                var vref_recv = (call.receiver as Ruby2Vala.Ir.VarRefExpr);
-// @src-line 43 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                if ((((vref_recv != null) && (call.method_name == "[]")) && (((int64) call.args.size) > 0))) {
-// @src-line 44 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                    var csym = ctx.analyzer.resolve_class_symbol (((string?) (vref_recv.name)));
 // @src-line 45 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                    if ((csym != null)) {
-// @src-line 47 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        var _arr_0 = new Gee.ArrayList<string> ();
-                        Gee.ArrayList<string> gargs = _arr_0;
+                var vref_recv = (call.receiver as Ruby2Vala.Ir.VarRefExpr);
+// @src-line 46 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                if (((vref_recv != null) && (call.method_name == "[]"))) {
 // @src-line 48 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        int64 a_idx = 0;
+                    if (((vref_recv.name == "Array") || (vref_recv.name == "Hash"))) {
 // @src-line 49 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        while ((a_idx < ((int64) call.args.size))) {
+                        if ((((int64) call.args.size) == 0)) {
 // @src-line 50 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            var a = RubyRuntime.list_at (call.args, a_idx);
+                              call.inferred_type = ((vref_recv.name == "Array") ? RbType.array_of (RbType.dyn ()) : RbType.hash_of (RbType.@string (), RbType.dyn ()));
 // @src-line 51 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            var a_vref = (a as Ruby2Vala.Ir.VarRefExpr);
+                            ctx.stop (call.inferred_type);
 // @src-line 52 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            var raw_t = ((a_vref != null) ? a_vref.name : a.inferred_type.to_vala_type ());
-// @src-line 53 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            gargs.add (Ruby2Vala.Parser.YardMeta.parse_type (raw_t).to_generic_arg ());
-// @src-line 54 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            return;
+                        }
+// @src-line 55 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        var _arr_0 = new Gee.ArrayList<string> ();
+                        Gee.ArrayList<string> raw_args = _arr_0;
+// @src-line 56 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        int64 a_idx = 0;
+// @src-line 57 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        while ((a_idx < ((int64) call.args.size))) {
+// @src-line 58 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var a = RubyRuntime.list_at (call.args, a_idx);
+// @src-line 59 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var a_vref = (a as Ruby2Vala.Ir.VarRefExpr);
+// @src-line 60 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            raw_args.add (((a_vref != null) ? a_vref.name : a.inferred_type.to_vala_type ()));
+// @src-line 61 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             a_idx += 1;
                         }
-// @src-line 57 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        var _jsb_1 = new GLib.StringBuilder ();
-                        for (int _ji_2 = 0; _ji_2 < gargs.size; _ji_2++) { if (_ji_2 > 0) _jsb_1.append (", "); _jsb_1.append (gargs.get (_ji_2)); }
-                        var gen_type = new RbType (TypeKind.CLASS, ((string?) ((csym.decl.name + "<" + _jsb_1.str + ">"))));
-// @src-line 58 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 63 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        if ((vref_recv.name == "Array")) {
+// @src-line 64 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var elem_t = Ruby2Vala.Parser.YardMeta.parse_type (raw_args.get ((int) (0)));
+// @src-line 65 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            ctx.stop (RbType.array_of (elem_t));
+// @src-line 66 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            return;
+                        } else {
+// @src-line 68 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var k_t = ((((int64) raw_args.size) > 0) ? Ruby2Vala.Parser.YardMeta.parse_type (raw_args.get ((int) (0))) : RbType.@string ());
+// @src-line 69 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var v_t = ((((int64) raw_args.size) > 1) ? Ruby2Vala.Parser.YardMeta.parse_type (raw_args.get ((int) (1))) : RbType.dyn ());
+// @src-line 70 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            ctx.stop (RbType.hash_of (k_t, v_t));
+// @src-line 71 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            return;
+                        }
+                    }
+// @src-line 75 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                    var csym = ctx.analyzer.resolve_class_symbol (((string?) (vref_recv.name)));
+// @src-line 76 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                    if ((csym != null)) {
+// @src-line 79 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        string? op_get_name = (csym.static_methods.has_key ("get") ? "get" : (csym.static_methods.has_key ("_op_get") ? "_op_get" : (csym.static_methods.has_key ("[]") ? "[]" : null)));
+// @src-line 88 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        if ((op_get_name != null)) {
+// @src-line 90 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            RbType? rt = null;
+// @src-line 91 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            if (ctx.analyzer.do_resolved (out rt, csym, call, null, true, op_get_name, null, true)) {
+// @src-line 92 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                if ((rt != null)) {
+                                    ctx.stop (((Ruby2Vala.RbType) (rt)));
+                                }
+// @src-line 93 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                return;
+                            }
+                        }
+// @src-line 98 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        if ((((int64) call.args.size) == 0)) {
+// @src-line 99 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var elem_t = new RbType (TypeKind.CLASS, ((string?) (csym.decl.name)));
+// @src-line 100 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                              call.inferred_type = RbType.array_of (elem_t);
+// @src-line 101 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            ctx.stop (call.inferred_type);
+// @src-line 102 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            return;
+                        }
+// @src-line 107 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        var _arr_1 = new Gee.ArrayList<string> ();
+                        Gee.ArrayList<string> gargs = _arr_1;
+// @src-line 108 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        int64 a_idx = 0;
+// @src-line 109 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        while ((a_idx < ((int64) call.args.size))) {
+// @src-line 110 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var a = RubyRuntime.list_at (call.args, a_idx);
+// @src-line 111 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var a_vref = (a as Ruby2Vala.Ir.VarRefExpr);
+// @src-line 112 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            var raw_t = ((a_vref != null) ? a_vref.name : a.inferred_type.to_vala_type ());
+// @src-line 113 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            gargs.add (Ruby2Vala.Parser.YardMeta.parse_type (raw_t).to_generic_arg ());
+// @src-line 114 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            a_idx += 1;
+                        }
+// @src-line 117 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        var _jsb_2 = new GLib.StringBuilder ();
+                        for (int _ji_3 = 0; _ji_3 < gargs.size; _ji_3++) { if (_ji_3 > 0) _jsb_2.append (", "); _jsb_2.append (gargs.get (_ji_3)); }
+                        var gen_type = new RbType (TypeKind.CLASS, ((string?) ((csym.decl.name + "<" + _jsb_2.str + ">"))));
+// @src-line 118 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         ctx.stop (gen_type);
-// @src-line 59 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 119 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         return;
                     }
                 }
-// @src-line 64 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 126 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                 var recv_call = (call.receiver as Ruby2Vala.Ir.CallExpr);
-// @src-line 65 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 127 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                 if ((((recv_call != null) && (recv_call.method_name == "[]")) && ((call.method_name == "new") || call.method_name.has_prefix ("new_")))) {
-// @src-line 67 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 129 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                     var recv_t = call.receiver.inferred_type;
-// @src-line 68 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 130 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                    if (((recv_t.kind == TypeKind.ARRAY) || (recv_t.kind == TypeKind.HASH))) {
+// @src-line 131 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                          call.inferred_type = recv_t.copy ();
+// @src-line 132 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        ctx.stop (call.inferred_type);
+// @src-line 133 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        return;
+                    }
+// @src-line 135 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                     if ((((recv_t.kind == TypeKind.CLASS) && (recv_t.class_name != null)) && recv_t.class_name.contains ("<"))) {
-// @src-line 69 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 136 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         int64? lt = RubyRuntime.string_index (recv_t.class_name, "<");
-// @src-line 70 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 137 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         var base_cls = recv_t.class_name.substring ((long) (0), (long) (lt));
-// @src-line 71 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 138 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         var csym = ctx.analyzer.resolve_class_symbol (((string?) (base_cls)));
-// @src-line 72 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 139 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         var is_named_new = call.method_name.has_prefix ("new_");
-// @src-line 73 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 140 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         var name = ((((call.method_name == "new") && (csym != null)) && csym.methods.has_key ("initialize")) ? "initialize" : ((((call.method_name == "new") && (csym != null)) && csym.methods.has_key (".new")) ? ".new" : (is_named_new ? call.method_name.substring ((long) (4), (long) ((((int64) call.method_name.length) - 4))) : "new")));
-// @src-line 83 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 150 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         if ((csym != null)) {
-// @src-line 85 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 152 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             RbType? rt = null;
-// @src-line 86 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 153 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             ctx.analyzer.do_resolved (out rt, csym, call, null, is_named_new, ((string?) (name)), ((Ruby2Vala.RbType?) (recv_t.copy ())), true);
                         }
-// @src-line 88 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 155 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                           call.inferred_type = recv_t.copy ();
-// @src-line 89 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 156 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         ctx.stop (call.inferred_type);
-// @src-line 90 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 157 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         return;
                     }
                 }
-// @src-line 99 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 167 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                 var recv_cls_name = extract_const_path (call.receiver);
-// @src-line 112 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 169 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                 if (((recv_cls_name != null) && ((call.method_name == "new") || call.method_name.has_prefix ("new_")))) {
-// @src-line 113 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 170 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                     var cls_name = recv_cls_name;
-// @src-line 114 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 171 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                     var csym = ctx.analyzer.resolve_class_symbol (cls_name);
-// @src-line 115 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 172 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                     if ((csym != null)) {
-// @src-line 119 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 176 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         if ((csym.is_struct && (call.method_name == "new"))) {
-// @src-line 120 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 177 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             var sqname = ((((csym.decl.namespace_name != null) && (((int64) csym.decl.namespace_name.length) > 0)) && (!(csym.decl.name.contains (".")))) ? ((csym.decl.namespace_name ?? "nil") + "." + csym.decl.name) : csym.decl.name);
-// @src-line 121 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 178 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             var sqtype = new RbType (TypeKind.CLASS, ((string?) (sqname)));
-// @src-line 122 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 179 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             if (csym.methods.has_key ("initialize")) {
-// @src-line 124 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 181 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                                 Ruby2Vala.RbType? rt = null;
-// @src-line 125 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 182 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                                 ctx.analyzer.do_resolved (out rt, csym, call, null, false, ((string?) ("initialize")), ((Ruby2Vala.RbType?) (sqtype)), false);
                             }
-// @src-line 127 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                              call.inferred_type = sqtype;
-// @src-line 128 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            ctx.stop (call.inferred_type);
-// @src-line 129 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            return;
-                        }
-// @src-line 134 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        var name = call.method_name;
-// @src-line 135 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        var mr = false;
-// @src-line 137 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        if ((call.method_name == "new")) {
-// @src-line 138 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            if (csym.methods.has_key ("initialize")) {
-// @src-line 139 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                name = "initialize";
-                            } else {
-                                if (csym.methods.has_key (".new")) {
-// @src-line 141 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                    name = ".new";
-                                }
-                            }
-                        } else {
-                            if (call.method_name.has_prefix ("new_")) {
-// @src-line 144 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                if (csym.methods.has_key (call.method_name)) {
-// @src-line 145 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                    name = call.method_name;
-                                } else {
-// @src-line 147 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                    name = call.method_name.substring ((long) (4), (long) ((((int64) call.method_name.length) - 4)));
-                                }
-// @src-line 149 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                mr = true;
-                            }
-                        }
-// @src-line 154 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        RbType? rt = null;
-// @src-line 155 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        if (ctx.analyzer.do_resolved (out rt, csym, call, null, mr, ((string?) (name)), ((Ruby2Vala.RbType?) (new RbType (TypeKind.CLASS, ((string?) (csym.decl.name))))), true)) {
-// @src-line 156 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            if ((rt != null)) {
-                                ctx.stop (((Ruby2Vala.RbType) (rt)));
-                            }
-// @src-line 157 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            return;
-                        }
-                    }
-                }
-// @src-line 164 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                if ((vref_recv != null)) {
-// @src-line 165 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                    var cls_name = vref_recv.name;
-// @src-line 166 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                    var csym = ctx.analyzer.resolve_class_symbol (((string?) (cls_name)));
-// @src-line 167 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                    if ((csym != null)) {
-// @src-line 168 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        var is_prop_write = ((((((call.method_name.has_suffix ("=") && (call.method_name != "==")) && (call.method_name != "!=")) && (call.method_name != "<=")) && (call.method_name != ">=")) && (call.method_name != "[]=")) && (((int64) call.args.size) == 1));
-// @src-line 172 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        var prop_lookup = (is_prop_write ? call.method_name.replace ("=", "") : call.method_name);
-// @src-line 174 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        var prop = ctx.analyzer.resolve_property (cls_name, prop_lookup);
-// @src-line 175 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        if (((prop != null) && (is_prop_write || (((int64) call.args.size) == 0)))) {
-// @src-line 176 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                              call.is_property_access = true;
-// @src-line 177 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                            if (is_prop_write) {
-// @src-line 179 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                Ruby2Vala.Ir.Expr rhs = call.args.get (0);
-// @src-line 180 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                if (ctx.analyzer.needs_cast (rhs.inferred_type, prop.rb_type)) {
-// @src-line 181 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                                      rhs.cast_to = ((Ruby2Vala.RbType?) (prop.rb_type));
-                                }
-                            }
 // @src-line 184 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                              call.inferred_type = prop.rb_type.copy ();
+                              call.inferred_type = sqtype;
 // @src-line 185 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             ctx.stop (call.inferred_type);
 // @src-line 186 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             return;
                         }
-// @src-line 190 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        RbType? rt = null;
 // @src-line 191 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
-                        if (ctx.analyzer.do_resolved (out rt, csym, call, null, true, null, null, true)) {
+                        var name = call.method_name;
 // @src-line 192 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        var mr = false;
+// @src-line 194 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        if ((call.method_name == "new")) {
+// @src-line 195 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            if (csym.methods.has_key ("initialize")) {
+// @src-line 196 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                name = "initialize";
+                            } else {
+                                if (csym.methods.has_key (".new")) {
+// @src-line 198 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                    name = ".new";
+                                }
+                            }
+                        } else {
+                            if (call.method_name.has_prefix ("new_")) {
+// @src-line 201 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                if (csym.methods.has_key (call.method_name)) {
+// @src-line 202 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                    name = call.method_name;
+                                } else {
+// @src-line 204 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                    name = call.method_name.substring ((long) (4), (long) ((((int64) call.method_name.length) - 4)));
+                                }
+// @src-line 206 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                mr = true;
+                            }
+                        }
+// @src-line 211 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        RbType? rt = null;
+// @src-line 212 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        if (ctx.analyzer.do_resolved (out rt, csym, call, null, true, ((string?) (name)), ((Ruby2Vala.RbType?) (new RbType (TypeKind.CLASS, ((string?) (csym.decl.name))))), mr)) {
+// @src-line 213 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            ctx.stop ((((rt != null) ? new RbValue.from_object (rt) : new RbValue.from_object (new RbType (TypeKind.CLASS, ((string?) (csym.decl.name))))) != null ? (((rt != null) ? new RbValue.from_object (rt) : new RbValue.from_object (new RbType (TypeKind.CLASS, ((string?) (csym.decl.name))))).as_object () as Ruby2Vala.RbType) : null));
+// @src-line 214 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            return;
+                        }
+                    }
+                }
+// @src-line 220 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                if ((vref_recv != null)) {
+// @src-line 221 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                    var cls_name = vref_recv.name;
+// @src-line 222 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                    var csym = ctx.analyzer.resolve_class_symbol (((string?) (cls_name)));
+// @src-line 223 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                    if ((csym != null)) {
+// @src-line 224 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        var is_prop_write = ((((((call.method_name.has_suffix ("=") && (call.method_name != "==")) && (call.method_name != "!=")) && (call.method_name != "<=")) && (call.method_name != ">=")) && (call.method_name != "[]=")) && (((int64) call.args.size) == 1));
+// @src-line 228 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        var prop_lookup = (is_prop_write ? call.method_name.replace ("=", "") : call.method_name);
+// @src-line 230 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        var prop = ctx.analyzer.resolve_property (cls_name, prop_lookup);
+// @src-line 231 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        if (((prop != null) && (is_prop_write || (((int64) call.args.size) == 0)))) {
+// @src-line 232 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                              call.is_property_access = true;
+// @src-line 233 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            if (is_prop_write) {
+// @src-line 235 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                Ruby2Vala.Ir.Expr rhs = call.args.get (0);
+// @src-line 236 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                if (ctx.analyzer.needs_cast (rhs.inferred_type, prop.rb_type)) {
+// @src-line 237 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                                      rhs.cast_to = ((Ruby2Vala.RbType?) (prop.rb_type));
+                                }
+                            }
+// @src-line 240 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                              call.inferred_type = prop.rb_type.copy ();
+// @src-line 241 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            ctx.stop (call.inferred_type);
+// @src-line 242 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                            return;
+                        }
+// @src-line 246 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        RbType? rt = null;
+// @src-line 247 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+                        if (ctx.analyzer.do_resolved (out rt, csym, call, null, true, null, null, true)) {
+// @src-line 248 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             ctx.stop (((Ruby2Vala.RbType) (rt)));
-// @src-line 193 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 249 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             return;
                         }
                     } else {
-// @src-line 196 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 252 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         var ns_m = ctx.analyzer.resolve_method (null, (cls_name + "." + call.sane_method_name));
-// @src-line 198 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 254 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                         if ((ns_m != null)) {
-// @src-line 200 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 256 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             RbType? rt = null;
-// @src-line 201 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 257 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                             if (ctx.analyzer.do_resolved (out rt, null, call, ns_m, true, null, null, true)) {
-// @src-line 202 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 258 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                                 ctx.stop (((Ruby2Vala.RbType) (rt)));
-// @src-line 203 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
+// @src-line 259 "/home/ppibburr/q/src/sema/core_inferers/class.rb"
                                 return;
                             }
                         }

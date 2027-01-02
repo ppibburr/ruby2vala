@@ -38,11 +38,71 @@ class ClassAsReceiverCallInferer < CallInferer
 
       call = ctx.call
 
-      # 6. Generic type application: `Gee::HashSet[String]` or `Box[Integer]`
+      # 6. Class-level `[]`:
+      #    a) User-defined static `[]` (`class << Bar; def [](*o); ...; end; end` or `def self.[](*o)`)
+      #    b) Empty typed/untyped collection literal: `Array[]`, `Hash[]`, `SomeType[]`
+      #    c) Generic type application: `Gee::HashSet[String]`, `Array[String]`, `Hash[String, Integer]`
       vref_recv = Ir::VarRefExpr.as?(call.receiver)
-      if vref_recv != nil && call.method_name == "[]" && call.args.size > 0
+      if vref_recv != nil && call.method_name == "[]"
+        # Built-in collection initializers & type applications: `Array[]`, `Hash[]`, `Array[T]`, `Hash[K, V]`
+        if vref_recv.name == "Array" || vref_recv.name == "Hash"
+          if call.args.size == 0
+            call.inferred_type = (vref_recv.name == "Array") ? RbType.array_of(RbType.dyn()) : RbType.hash_of(RbType.string(), RbType.dyn())
+            ctx.stop(call.inferred_type)
+            return
+          end
+          # @type [Array<String>]
+          raw_args = []
+          a_idx = 0
+          while a_idx < call.args.length
+            a = call.args[a_idx]
+            a_vref = Ir::VarRefExpr.as?(a)
+            raw_args << (a_vref != nil ? a_vref.name : a.inferred_type.to_vala_type)
+            a_idx += 1
+          end
+          if vref_recv.name == "Array"
+            elem_t = Ruby2Vala::Parser::YardMeta.parse_type(raw_args[0])
+            ctx.stop(RbType.array_of(elem_t))
+            return
+          else
+            k_t = raw_args.length > 0 ? Ruby2Vala::Parser::YardMeta.parse_type(raw_args[0]) : RbType.string
+            v_t = raw_args.length > 1 ? Ruby2Vala::Parser::YardMeta.parse_type(raw_args[1]) : RbType.dyn
+            ctx.stop(RbType.hash_of(k_t, v_t))
+            return
+          end
+        end
+
         csym = ctx.analyzer.resolve_class_symbol(vref_recv.name)
         if csym != nil
+          # a) Static `[]` (`get` / `_op_get` / `[]`) defined on the class
+          # @type [String?]
+          op_get_name = if csym.static_methods.has_key("get")
+                          "get"
+                        elsif csym.static_methods.has_key("_op_get")
+                          "_op_get"
+                        elsif csym.static_methods.has_key("[]")
+                          "[]"
+                        else
+                          nil
+                        end
+          if op_get_name != nil
+            # @type [RbType?]
+            rt = nil
+            if ctx.analyzer.do_resolved(rt, csym, call, nil, true, op_get_name, nil, true)
+              ctx.stop(rt) if rt != nil
+              return
+            end
+          end
+
+          # b) Empty typed array initializer: `SomeType[]`
+          if call.args.size == 0
+            elem_t = RbType.new(TypeKind::CLASS, csym.decl.name)
+            call.inferred_type = RbType.array_of(elem_t)
+            ctx.stop(call.inferred_type)
+            return
+          end
+
+          # c) Generic type application: `Gee::HashSet[String]`, `Box[Integer]`
           # @type [Array<String>]
           gargs = []
           a_idx = 0
@@ -60,11 +120,18 @@ class ClassAsReceiverCallInferer < CallInferer
         end
       end
 
-      # 7b. Constructor on generic type application: `Gee::HashSet[String].new(...)`
+
+
+      # 7b. Constructor on generic type application: `Gee::HashSet[String].new(...)`, `Array[String].new`, `Hash[String, Integer].new`
       recv_call = Ir::CallExpr.as?(call.receiver)
       if recv_call != nil && recv_call.method_name == "[]" &&
          (call.method_name == "new" || call.method_name.start_with?("new_"))
         recv_t = call.receiver.inferred_type
+        if recv_t.kind == TypeKind::ARRAY || recv_t.kind == TypeKind::HASH
+          call.inferred_type = recv_t.copy
+          ctx.stop(call.inferred_type)
+          return
+        end
         if recv_t.kind == TypeKind::CLASS && recv_t.class_name != nil && recv_t.class_name.include?("<")
           lt = recv_t.class_name.index("<")
           base_cls = recv_t.class_name[0, lt]
@@ -90,6 +157,7 @@ class ClassAsReceiverCallInferer < CallInferer
           return
         end
       end
+
       
 
 
@@ -97,18 +165,7 @@ class ClassAsReceiverCallInferer < CallInferer
       # 7. Standard constructor call: `ClassName.new(...)`, `Ns::ClassName.new(...)`, or `ClassName.new_foo(...)`
       
       recv_cls_name = extract_const_path(call.receiver)
-=begin
-      if recv_cls_name != nil
-        cls_name = recv_cls_name
-        csym = ctx.analyzer.resolve_class_symbol(cls_name)
-
-        if csym != nil
-          #<<~VALA
-          #  stderr.printf(@"LOOKING_FOR_STRUCT: recv_cls_name: $(recv_cls_name) - is_struct: $(csym.decl.is_struct) - method: $(call.method_name)\n");
-          #VALA
-        end
-      end
-=end      
+     
       if recv_cls_name != nil && (call.method_name == "new" || call.method_name.start_with?("new_"))
         cls_name = recv_cls_name
         csym = ctx.analyzer.resolve_class_symbol(cls_name)
@@ -150,13 +207,12 @@ class ClassAsReceiverCallInferer < CallInferer
           end
 
 
-           # @type [RbType?]
+          # @type [RbType?]
           rt = nil
-          if ctx.analyzer.do_resolved(rt, csym, call, nil, mr, name, RbType.new(TypeKind::CLASS, csym.decl.name), true)
-            ctx.stop(rt) if rt != nil
+          if ctx.analyzer.do_resolved(rt, csym, call, nil, true, name, RbType.new(TypeKind::CLASS, csym.decl.name), mr)
+            ctx.stop(rt || RbType.new(TypeKind::CLASS, csym.decl.name))
             return
           end
-
         end
       end
       

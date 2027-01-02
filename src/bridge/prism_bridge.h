@@ -205,3 +205,7 @@ GPtrArray* rb_prism_collect_errors(pm_parser_t* parser, const uint8_t* source_st
 char* rb_prism_const_write_name(pm_parser_t* parser, pm_node_t* node);
 
 pm_node_t* rb_prism_const_write_value(pm_node_t* node);
+
+pm_node_t* rb_prism_singleton_class_expression(pm_node_t* node);
+
+pm_node_t* rb_prism_singleton_class_body(pm_node_t* node);

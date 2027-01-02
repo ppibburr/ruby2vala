@@ -869,7 +869,7 @@ private string? current_program_file = null;
           else if (prop.has_getter && prop.has_setter) {
             if (resolve_is_backing_field(cls, prop.name)) {
               declared_fields.add(backing);
-              if (prop.rb_type.kind == TypeKind.ARRAY || prop.rb_type.kind == TypeKind.HASH) {
+              if (!prop.rb_type.is_nullable && (prop.rb_type.kind == TypeKind.ARRAY || prop.rb_type.kind == TypeKind.HASH)) {
                 emit_line(@"protected $t $backing = new $t ();");
               }
               else {
@@ -877,9 +877,10 @@ private string? current_program_file = null;
               }
               emit_line(@"public $t $(prop.name) { get { return this.$backing; } set { this.$backing = value; } }");
             }
-            else if (prop.rb_type.kind == TypeKind.ARRAY || prop.rb_type.kind == TypeKind.HASH) {
+            else if (!prop.rb_type.is_nullable && (prop.rb_type.kind == TypeKind.ARRAY || prop.rb_type.kind == TypeKind.HASH)) {
               emit_line(@"public $t $(prop.name) { get; set; default = new $t (); }");
             }
+
             else {
               emit_line(@"public $t $(prop.name) { get; set; }");
             }
@@ -1292,6 +1293,7 @@ current_class = null;
 
       // 3. Parameters
       var param_strs = new Gee.ArrayList<string> ();
+      var deferred_param_stmts = new Gee.ArrayList<string> ();
 
       foreach (var p in m.params) {
         string ptype = p.rb_type.to_vala_type();
@@ -1299,13 +1301,35 @@ current_class = null;
         string pdef = "";
 
         if (p.default_value != null) {
+          int pre_before = pre_stmts.size;
           var def_code = emit_expr(p.default_value);
-          pdef = @" = $def_code";
+          if (pre_stmts.size > pre_before) {
+            var drained = new Gee.ArrayList<string> ();
+            while (pre_stmts.size > pre_before) {
+              drained.insert(0, pre_stmts.remove_at(pre_stmts.size - 1));
+            }
+            if (!ptype.has_suffix("?") && ptype != "RbValue") {
+              ptype += "?";
+            }
+            string raw_pname = @"_arg_$pname";
+            pdef = " = null";
+            deferred_param_stmts.add(@"var $pname = $raw_pname;");
+            deferred_param_stmts.add(@"if ($pname == null) {");
+            foreach (var dline in drained) {
+              deferred_param_stmts.add(@"    $dline");
+            }
+            deferred_param_stmts.add(@"    $pname = $def_code;");
+            deferred_param_stmts.add("}");
+            pname = raw_pname;
+          } else {
+            pdef = @" = $def_code";
+          }
         }
         var dir = "";
         dir = @"$(p.direction)";
         param_strs.add(@"$dir$ptype $pname$pdef");
       }
+
       string params_joined = string.joinv(", ", param_strs.to_array());
       string throws_clause = "";
       if (m.throws_types.size > 0) {
@@ -1334,11 +1358,14 @@ current_class = null;
       indent_level++;
       last_hoisted_try_ret_var = null;
 
-      if (m.body != null) {
-        if (m.body != null) {
-          emit_stmt_list(m.body.statements);
-        }
+      foreach (var dstmt in deferred_param_stmts) {
+        emit_line(dstmt);
       }
+
+      if (m.body != null) {
+        emit_stmt_list(m.body.statements);
+      }
+
 
       if (!m.is_constructor && m.return_type.kind != TypeKind.VOID && last_hoisted_try_ret_var != null) {
         emit_line(@"return $last_hoisted_try_ret_var;");

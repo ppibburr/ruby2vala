@@ -88,6 +88,33 @@ namespace Ruby2Vala.Parser {
         else if (node.type == Prism.NodeType.MODULE_NODE) {
           program.classes.add(lower_module(node, meta, program));
         }
+        else if (node.type == Prism.NodeType.SINGLETON_CLASS_NODE) {
+           unowned Prism.Node? sexpr = Prism.Bridge.singleton_class_expression(node);
+           string? target_cls_name = (sexpr != null) ? Prism.Bridge.slice(sexpr.location) : null;
+           Ir.ClassDecl? target_cls = null;
+           if (target_cls_name != null) {
+             foreach (var c in program.classes) {
+               if (c.name == target_cls_name || c.name == target_cls_name.replace("::", ".")) {
+                 target_cls = c;
+                 break;
+               }
+             }
+           }
+           unowned Prism.Node? sbody = Prism.Bridge.singleton_class_body(node);
+           if (target_cls != null && sbody != null && sbody.type == Prism.NodeType.STATEMENTS_NODE) {
+             unowned Prism.NodeList sstmts = Prism.Bridge.statements_body(sbody);
+             for (size_t si = 0; si < sstmts.size; si++) {
+               unowned Prism.Node schild = sstmts.get(si);
+               var smeta = consume_leading_yard(schild, program, target_cls);
+               if (schild.type == Prism.NodeType.DEF_NODE) {
+                 var sm = lower_method(schild, smeta);
+                 sm.is_static = true;
+                 target_cls.methods.add(sm);
+               }
+             }
+           }
+         }
+
         else {
           var stmt = lower_stmt(node, meta);
 
@@ -812,6 +839,27 @@ namespace Ruby2Vala.Parser {
          }
        }
 
+       if (child.type == Prism.NodeType.SINGLETON_CLASS_NODE) {
+         unowned Prism.Node? sbody = Prism.Bridge.singleton_class_body(child);
+         if (sbody != null && sbody.type == Prism.NodeType.STATEMENTS_NODE) {
+           unowned Prism.NodeList sstmts = Prism.Bridge.statements_body(sbody);
+           for (size_t si = 0; si < sstmts.size; si++) {
+             unowned Prism.Node schild = sstmts.get(si);
+             var smeta = consume_leading_yard(schild, program, cls);
+             if (schild.type == Prism.NodeType.DEF_NODE) {
+               var sm = lower_method(schild, smeta);
+               sm.is_static = true;
+               if (sm.name.has_prefix("new_") && sm.name.length > 4 && !smeta.is_extern && smeta.return_type == null) {
+                 sm.is_constructor = true;
+                 sm.is_static = false;
+                 sm.emit_name = sm.name.substring(4);
+               }
+               cls.methods.add(sm);
+             }
+           }
+         }
+         continue;
+       }
 
 
          if (child.type == Prism.NodeType.DEF_NODE) {

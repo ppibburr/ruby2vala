@@ -109,7 +109,8 @@ namespace Prism {
       BREAK_NODE,
       CONSTANT_WRITE_NODE,
       ARGUMENTS_NODE,
-      MULTI_TARGET_NODE
+      MULTI_TARGET_NODE,
+      SINGLETON_CLASS_NODE
 
 
 
@@ -479,6 +480,13 @@ namespace Prism {
 
         [CCode (cname = "rb_prism_const_write_value")]
         public static unowned Node const_write_value (Node node);
+        
+        [CCode (cname = "rb_prism_singleton_class_expression")]
+        public static unowned Node? singleton_class_expression (Node node);
+
+        [CCode (cname = "rb_prism_singleton_class_body")]
+        public static unowned Node? singleton_class_body (Node node);
+
 
 }
 }

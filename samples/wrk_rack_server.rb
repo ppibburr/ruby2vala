@@ -89,6 +89,32 @@ server.mount_rack("/", app)
 server.mount_rack("/proc", nil) do 
   [200,"",["body"]]
 end
+require 'time'
+server.mount_rack "/proc2", ->(env) {
+  case env["PATH_INFO"]
+  when "/proc2"
+    [200, { "content-type" => "text/html" }, ["<h1>Welcome Home</h1>"]]
+  when "/proc2/time"
+    [200, { "content-type" => "text/plain" }, [Time.now.to_s]]
+  else
+    [404, { "content-type" => "text/plain" }, ["Not Found"]]
+  end
+}
+require 'uri'
+server.mount_rack("/json", nil) {|env|
+  req = Rack::Request.from_env(env)
+  params = URI.parse_params(req.query_string) do |a|
+    if a[0] == "name"
+      a[1] = "***" if a[1]=="larry"
+    end
+    
+    next a
+  end
+  name = params["name"] || "Guest"
+  payload = { greeting: "Hello, #{name}!", method: req.request_method }.to_json
+
+  [200, { "content-type" => "application/json" }, [payload]]
+}
 
 puts "Listening on http://127.0.0.1:#{port} with #{workers} SO_REUSEPORT workers (Ctrl+C to stop)"
 puts "Benchmark with:"

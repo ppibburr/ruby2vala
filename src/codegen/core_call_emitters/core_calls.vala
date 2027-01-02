@@ -137,14 +137,25 @@ namespace Ruby2Vala.Codegen {
 
 
 
-        // Constructor on generic type expression: `Gee::HashSet[String].new(...)`
+        // Empty collection / typed array initializer: `Array[]`, `Hash[]`, `SomeType[]`
+        if (call.receiver is Ir.VarRefExpr && call.method_name == "[]" && call.resolved_method == null) {
+          if (call.inferred_type.kind == TypeKind.ARRAY || call.inferred_type.kind == TypeKind.HASH) {
+            return ctx.stop(@"new $(call.inferred_type.to_vala_type ()) ()");
+          }
+        }
+
+        // Constructor on generic type expression: `Gee::HashSet[String].new(...)`, `Array[String].new(...)`, `Hash[String, Integer].new(...)`
         if (call.receiver is Ir.CallExpr && ((Ir.CallExpr) call.receiver).method_name == "[]") {
+          var args = emitter.emit_call_arg_list(call);
+          if (call.method_name == "new" &&
+              (call.inferred_type.kind == TypeKind.ARRAY || call.inferred_type.kind == TypeKind.HASH)) {
+            return ctx.stop(@"new $(call.inferred_type.to_vala_type ()) ($args)");
+          }
           var gen_cls = (call.inferred_type.kind == TypeKind.CLASS &&
                          call.inferred_type.class_name != null &&
                          call.inferred_type.class_name.contains("<"))
                         ? call.inferred_type.class_name
                         : (call.receiver.inferred_type.class_name ?? rcode);
-          var args = emitter.emit_call_arg_list(call);
           if (call.method_name == "new") {
             return ctx.stop(@"new $gen_cls ($args)");
           }
@@ -153,6 +164,7 @@ namespace Ruby2Vala.Codegen {
             return ctx.stop(@"new $gen_cls.$suffix ($args)");
           }
         }
+
 
         // Constructor ClassName.new(...) -> new ClassName(...)
         if (call.receiver is Ir.VarRefExpr) {

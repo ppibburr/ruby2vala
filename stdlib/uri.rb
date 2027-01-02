@@ -72,4 +72,24 @@ class URI < GLib::Object
   def self.decode_www_form_component(str)
     return GLib::Uri.unescape_string(str) || str
   end
+  
+  # @param query_ [String]
+  # @param map [Hash<String,String>?]
+  def self.parse_params query_, map = {}    
+    iter = GLib::UriParamsIter.new(query_, -1, "&", GLib::UriParamsFlags::WWW_FORM);
+
+    key = ""; key = nil
+    val = ""; val = nil
+    while (iter.next(key, val))
+        val = "" if val.nil?
+        if block_given?
+          a=[key,val]
+          yield(a)
+          key=a[0]; val = a[1];
+        end
+        map[key] = val if map
+    end
+    
+    return map
+  end
 end

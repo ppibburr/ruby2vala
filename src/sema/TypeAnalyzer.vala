@@ -506,21 +506,34 @@ namespace Ruby2Vala.Sema {
         return;
       }
 
-      if (expr is Ir.ArrayExpr) {
-        var arr = (Ir.ArrayExpr) expr;
-        if (arr.elements.size == 0 && expected_t.kind == TypeKind.ARRAY && expected_t.type_args.size > 0) {
-          arr.inferred_type = expected_t.copy();
-        }
-        return;
-      }
+     if (expr is Ir.ArrayExpr) {
+       var arr = (Ir.ArrayExpr) expr;
+       if (arr.elements.size == 0 && expected_t.kind == TypeKind.ARRAY && expected_t.type_args.size > 0) {
+         arr.inferred_type = expected_t.copy();
+         arr.inferred_type.is_nullable = false;
+       }
+       return;
+     }
 
-      if (expr is Ir.HashExpr) {
-        var h = (Ir.HashExpr) expr;
-        if (h.entries.size == 0 && expected_t.kind == TypeKind.HASH && expected_t.type_args.size >= 2) {
-          h.inferred_type = expected_t.copy();
-        }
-        return;
-      }
+     if (expr is Ir.HashExpr) {
+       var h = (Ir.HashExpr) expr;
+       if (h.entries.size == 0 && expected_t.kind == TypeKind.HASH && expected_t.type_args.size >= 2) {
+         h.inferred_type = expected_t.copy();
+         h.inferred_type.is_nullable = false;
+       }
+       return;
+     }
+
+   if (expr is Ir.BinaryExpr) {
+     var bin = (Ir.BinaryExpr) expr;
+     if (bin.op == "||" || bin.op == "&&") {
+       propagate_expected_type(bin.left, expected_t);
+       propagate_expected_type(bin.right, expected_t);
+       bin.inferred_type = RbType.unify(bin.left.inferred_type, bin.right.inferred_type);
+     }
+     return;
+   }
+
 
       if (expr is Ir.TernaryExpr) {
         var tern = (Ir.TernaryExpr) expr;
@@ -1359,10 +1372,13 @@ namespace Ruby2Vala.Sema {
         }
         if (param.default_value != null) {
           var def_type = infer_expr(param.default_value, scope);
-          if (!param.is_explicit) {
+          if (param.is_explicit) {
+            propagate_expected_type(param.default_value, param.rb_type);
+          } else {
             param.rb_type = RbType.unify(param.rb_type, def_type);
           }
         }
+
         scope.define_or_unify(param.name, param.rb_type);
       }
 
@@ -1433,6 +1449,14 @@ namespace Ruby2Vala.Sema {
 
 
       scope.finalize_nil_locals();
+      
+      foreach (var param in m.params) {
+        if (param.default_value != null &&
+            (param.rb_type.kind == TypeKind.HASH || param.rb_type.kind == TypeKind.ARRAY)) {
+          propagate_expected_type(param.default_value, param.rb_type);
+        }
+      }
+
       sync_returns_recursive(m.body, m);
       collected_return_type = prev_collected_ret;
       current_method = prev_method;
@@ -2031,8 +2055,21 @@ namespace Ruby2Vala.Sema {
 
 
 
+      // 2048.
+      RbType? existing_target_type = assign.explicit_type;
+      if (existing_target_type == null && assign.target_kind == Ir.AssignTargetKind.LOCAL) {
+        var prev_t = scope.lookup_local(assign.target_name);
+        if (prev_t != null && prev_t.kind != TypeKind.NIL && prev_t.kind != TypeKind.UNKNOWN && prev_t.kind != TypeKind.DYNAMIC) {
+          existing_target_type = prev_t;
+        }
+      }
 
-      var target_type = assign.explicit_type ?? val_type;
+         var target_type = existing_target_type ?? val_type;
+
+         if (existing_target_type != null) {
+           propagate_expected_type(assign.value, existing_target_type);
+           val_type = assign.value.inferred_type;
+         }
 
       var struct_init = try_lower_struct_literal(assign.value, target_type);
       if (struct_init != null) {
@@ -2893,25 +2930,39 @@ namespace Ruby2Vala.Sema {
         return infer_call((Ir.CallExpr)expr, scope);
       }
 
-      if (expr is Ir.OrAssignExpr) {
-        var oa = (Ir.OrAssignExpr) expr;
-        var val_type = infer_expr(oa.value, scope);
+   if (expr is Ir.OrAssignExpr) {
+     var oa = (Ir.OrAssignExpr) expr;
+     var val_type = infer_expr(oa.value, scope);
 
-        if (oa.target_kind == Ir.AssignTargetKind.LOCAL) {
-          scope.define_or_unify(oa.target_name, val_type);
-          oa.inferred_type = scope.lookup_local(oa.target_name) ?? val_type;
-        }
-        else if ((current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null)) != null) {
-          bool is_static = (oa.target_kind == Ir.AssignTargetKind.CVAR);
-          // Nullable backing field so `this._cache ??= val` is valid Vala
-          current_class.record_ivar(oa.target_name, val_type.as_nullable(), is_static);
-          oa.inferred_type = val_type;
-        }
-        else {
-          oa.inferred_type = val_type;
-        }
-        return oa.inferred_type;
-      }
+     if (oa.target_kind == Ir.AssignTargetKind.LOCAL) {
+       var existing_t = scope.lookup_local(oa.target_name);
+       if (existing_t != null && (existing_t.kind == TypeKind.HASH || existing_t.kind == TypeKind.ARRAY)) {
+         propagate_expected_type(oa.value, existing_t);
+         val_type = oa.value.inferred_type;
+       }
+       scope.define_or_unify(oa.target_name, val_type);
+       oa.inferred_type = scope.lookup_local(oa.target_name) ?? val_type;
+     }
+     else if ((current_class ?? (symtab.classes.has_key("R2VMain") ? symtab.classes["R2VMain"] : null)) != null) {
+       var owner_cls = current_class ?? symtab.classes["R2VMain"];
+       bool is_static = (oa.target_kind == Ir.AssignTargetKind.CVAR);
+       var fname = is_static ? oa.target_name.replace("@@", "_s_") : oa.target_name.replace("@", "_");
+       if (owner_cls.fields.has_key(fname)) {
+         var existing_ft = owner_cls.fields[fname].rb_type;
+         if (existing_ft.kind == TypeKind.HASH || existing_ft.kind == TypeKind.ARRAY) {
+           propagate_expected_type(oa.value, existing_ft);
+           val_type = oa.value.inferred_type;
+         }
+       }
+       owner_cls.record_ivar(oa.target_name, val_type.as_nullable(), is_static);
+       oa.inferred_type = val_type;
+     }
+     else {
+       oa.inferred_type = val_type;
+     }
+     return oa.inferred_type;
+   }
+
 
       if (expr is Ir.SuperExpr) {
         var sup = (Ir.SuperExpr) expr;

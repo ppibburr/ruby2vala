@@ -205,12 +205,14 @@ namespace Ruby2Vala {
 
       case TypeKind.HASH:
         string k = (type_args.size > 0 && type_args.get(0).kind != TypeKind.UNKNOWN)
-                   ? type_args.get(0).to_vala_type()
+                   ? type_args.get(0).to_generic_arg()
                    : "string";
         string v = (type_args.size > 1 && type_args.get(1).kind != TypeKind.UNKNOWN)
-                   ? type_args.get(1).to_vala_type()
+                   ? type_args.get(1).to_generic_arg()
                    : "RubyRuntime.RbValue?";
-        return @"Gee.HashMap<$k,$v>";
+        base_str = @"Gee.HashMap<$k,$v>";
+        break;
+
 
       default:
         return "RbValue";             // Anything still UNKNOWN after Pass 2 becomes dynamic
